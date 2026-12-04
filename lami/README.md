@@ -22,3 +22,14 @@ npm start
 - 線上房間須部署到支援長時間 HTTP 串流的 Node 主機。以 `lami` 為服務根目錄，啟動指令為 `npm start`，設定 `HOST=0.0.0.0`，由主機提供 `PORT` 和 HTTPS。在反向代理上關閉 SSE 回應緩衝。用部署後的網址建立房間和複製邀請連結。
 - 同一區網測試可在 PowerShell 執行 `$env:HOST = '0.0.0.0'; npm start`，再用同一 Wi-Fi 的手機開啟 `http://電腦的區網IP:3000/lami/`。
 - 目前房間存在單一伺服器程序的記憶體中。重啟會清空房間，部署時請使用單一執行個體。離線座位保留給原玩家，玩家可用原分頁重新整理回到牌局。
+
+## Docker
+
+從 `lami` 資料夾建置並執行：
+
+```sh
+docker build -t lami:local .
+docker run -d --name lami --restart unless-stopped -p 3000:3000 lami:local
+```
+
+開啟 http://localhost:3000/lami/。同一區網的手機請用 Docker 主機的區網 IP。跨網路遊玩時，讓 HTTPS 反向代理或公開隧道指向這個連接埠，並從公開網址建立房間。
