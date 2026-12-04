@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Leek Weekly Uploader</title>
+<meta name="description" content="Leek Weekly Uploader: the private tool the Leek Weekly YouTube channel uses to upload its own weekly videos.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 30c0-10 0-18-6-27M16 30c0-10 0-18 6-27M16 30V4' stroke='%232f7d32' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+:root { --bg:#fbfaf7; --fg:#1b2233; --muted:#5a6273; --line:#e3e0d8; --accent:#2f7d32; --card:#ffffff; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --bg:#14171d; --fg:#e8eaf0; --muted:#a3aab8; --line:#2c313b; --accent:#7bc47f; --card:#1b1f27; }
+}
+:root[data-theme="dark"] { --bg:#14171d; --fg:#e8eaf0; --muted:#a3aab8; --line:#2c313b; --accent:#7bc47f; --card:#1b1f27; }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:17px/1.65 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans TC", sans-serif; }
+header { border-bottom:1px solid var(--line); background:var(--card); }
+header .in, main, footer .in { max-width:760px; margin:0 auto; padding:0 16px; }
+header .in { display:flex; flex-wrap:wrap; gap:8px 20px; align-items:center; justify-content:space-between; padding-top:14px; padding-bottom:14px; }
+.brand { font-weight:700; color:var(--fg); text-decoration:none; }
+nav a { color:var(--muted); text-decoration:none; margin-left:16px; font-size:15px; }
+nav a:first-child { margin-left:0; }
+nav a[aria-current] { color:var(--accent); font-weight:600; }
+main { padding-top:28px; padding-bottom:40px; }
+h1 { font-size:30px; line-height:1.25; margin:0 0 12px; }
+h2 { font-size:21px; margin:32px 0 8px; }
+a { color:var(--accent); overflow-wrap:anywhere; }
+code { font-size:.88em; background:var(--line); padding:1px 5px; border-radius:4px; overflow-wrap:anywhere; }
+table { border-collapse:collapse; width:100%; font-size:15px; display:block; overflow-x:auto; }
+th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+th { background:var(--card); }
+.player { position:relative; aspect-ratio:16/9; margin:24px 0 8px; border-radius:10px; overflow:hidden; background:#000; }
+.player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+.watch { margin-top:0; font-size:15px; }
+footer { border-top:1px solid var(--line); color:var(--muted); font-size:14px; }
+footer .in { padding-top:18px; padding-bottom:28px; }
+footer a { color:var(--muted); }
+</style>
+</head>
+<body>
+<header><div class="in"><a class="brand" href="index.html">Leek Weekly Uploader</a><nav><a href="index.html" aria-current="page">Home</a><a href="privacy-policy.html">Privacy Policy</a><a href="terms-of-service.html">Terms of Service</a></nav></div></header>
+<main>
+<h1>Leek Weekly Uploader</h1>
+<p>A private tool that uploads the weekly videos of the YouTube channel <strong>Leek Weekly (韭菜週報)</strong>.</p>
+<ul>
+<li><strong>What it does:</strong> uploads the channel's own weekly long video and Shorts to YouTube as scheduled (private until the publish time), and sets their thumbnails.</li>
+<li><strong>Who uses it:</strong> only the channel owner. It is not offered to the public.</li>
+<li><strong>YouTube API Services:</strong> this tool uses YouTube API Services. By using it, you agree to the YouTube Terms of Service (<a href="https://www.youtube.com/t/terms">https://www.youtube.com/t/terms</a>).</li>
+<li><strong>YouTube channel:</strong> <a href="https://www.youtube.com/channel/UCZ_STmoY44fdZi7gr1B87Mw">https://www.youtube.com/channel/UCZ_STmoY44fdZi7gr1B87Mw</a></li>
+</ul>
+<div class="player">
+  <iframe src="https://www.youtube-nocookie.com/embed/videoseries?list=UUZ_STmoY44fdZi7gr1B87Mw"
+          title="Leek Weekly on YouTube" loading="lazy"
+          allow="accelerometer; encrypted-media; gyroscope; picture-in-picture; web-share"
+          referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+</div>
+<p class="watch"><a href="https://www.youtube.com/channel/UCZ_STmoY44fdZi7gr1B87Mw">Watch Leek Weekly on YouTube</a></p>
+
+<p><a href="privacy-policy.html">Privacy Policy</a> · <a href="terms-of-service.html">Terms of Service</a> · <a href="https://policies.google.com/privacy">Google Privacy Policy</a></p>
+<p>Contact: evolution.ai.offical@gmail.com</p>
+</main>
+<footer><div class="in">
+Leek Weekly Uploader uses YouTube API Services ·
+<a href="https://www.youtube.com/t/terms">YouTube Terms of Service</a> ·
+<a href="https://policies.google.com/privacy">Google Privacy Policy</a> ·
+<a href="privacy-policy.html">Privacy Policy</a> ·
+<a href="terms-of-service.html">Terms of Service</a>
+</div></footer>
+</body>
+</html>
