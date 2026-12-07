@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#153d35">
+<title>拉密</title>
+<link rel="stylesheet" href="./styles.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<header class="top"><a href="./" class="brand"><span aria-hidden="true">✦</span> 拉密</a><button id="help" class="quiet">玩法</button></header>
+<main id="app"></main>
+<template id="home">
+  <section class="hero">
+    <div class="ornament" aria-hidden="true"><span class="tile red">10</span><span class="tile blue">11</span><span class="tile gold">✦</span></div>
+    <h1>拉密</h1>
+    <p>邀朋友入座，看看誰先出完手牌。</p>
+  </section>
+  <section class="panel entry">
+    <form id="entry-form">
+      <label for="name">你的暱稱</label><input id="name" maxlength="24" placeholder="輸入暱稱" required>
+      <div class="actions"><button class="primary" id="create" value="create">建立房間</button></div>
+      <label for="room">房間代碼</label>
+      <div class="actions"><input id="room" maxlength="8" placeholder="8 碼房間代碼" autocapitalize="characters" spellcheck="false"><button value="join">加入</button></div>
+    </form>
+    <hr>
+    <form id="local" class="actions"><label for="seats">同機輪流</label><select id="seats" aria-label="玩家人數"><option>2</option><option>3</option><option>4</option></select><button>開始</button></form>
+  </section>
+</template>
+<div id="notice" role="status" aria-live="polite"></div>
+<dialog id="rules">
+  <h2>玩法</h2>
+  <p>每位玩家拿 14 張牌。最先出完手牌的人獲勝。</p>
+  <ul>
+    <li>順子是至少三張同色連號牌，數字範圍為 1 至 13。</li>
+    <li>同點組是三至四張點數相同、顏色互異的牌。</li>
+    <li>第一次出牌只用手牌組成新組，合計至少 30 點。之後可重組桌牌，每回合至少出一張手牌，所有桌牌都須留在合法牌組。</li>
+    <li>百搭牌可代替任一缺牌，以代替的數字計算首次出牌點數。若移離原搭檔，新組須包含至少一張本回合的手牌。</li>
+    <li>摸一張牌即結束回合。牌庫空時可跳過，若所有玩家連續跳過，剩餘總點數最低者獲勝，百搭牌算 30 點。</li>
+  </ul>
+  <form method="dialog"><button class="primary">關閉</button></form>
+</dialog>
+</body>
+</html>
