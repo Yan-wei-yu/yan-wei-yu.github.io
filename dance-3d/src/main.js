@@ -2,7 +2,8 @@ import * as T from 'three';
 import { BONES, restOf, Rig } from './rig.js';
 import { parseBody, SCALE } from './mesh.js';
 import { DANCES } from './dances.js';
-import { capture, Captured, store, toFile, fromFile, turnFrame, K } from './capture.js';
+import { player, ytId } from './yt.js';
+import { capture, captureTab, Captured, store, toFile, fromFile, turnFrame, K } from './capture.js';
 
 const $ = (i) => document.getElementById(i);
 const COL = { R: 0xff7a45, L: 0x38d9a9, skin: 0xf3e7da, hair: 0x231d3d, suit: 0x171c4f, stage: 0x2b3bb8 };
@@ -106,14 +107,25 @@ function ticks() {
 
 // ── 播放 ──
 const vid = $('vid'); let wake = null;
+// 有 YouTube 原曲的舞：聲音開著時，時間跟著 YouTube 走
+let tube = null, tubeFor = null;
+const useTube = () => tube && tubeFor === st.cur && st.beat;
+async function openTube(c) {
+  try { tube?.destroy(); } catch {} tube = tubeFor = null; $('otube').textContent = ''; $('orig').hidden = !c.raw?.yt; if (!c.raw?.yt) return;
+  $('ocap').textContent = '原曲從 YouTube 播，有廣告會先等它播完。關掉聲音就不跟 YouTube，重複練比較順。';
+  try { const p = await player($('otube'), c.raw.yt, c.raw.start); if (st.cur !== c) { p.destroy(); return; } tube = p; tubeFor = c; p.setPlaybackRate(st.speed); p.oops = (e) => { $('ocap').textContent = e.message; tubeFor = null; }; }
+  catch (e) { if (st.cur === c) $('ocap').textContent = e.message; }
+}
+let hold = 0;
 function setOn(on) {
   if (on && st.t >= st.cur.dur - 0.05) jump(0);
   st.on = on; $('pi').setAttribute('d', on ? 'M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z' : 'M7 4.5v15l12.5-7.5z'); $('play').setAttribute('aria-label', on ? '暫停' : '播放');
   if (on) { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); nextTick = Math.ceil((st.t / (st.cur.beatLen || 1)) * 2 - 0.05); navigator.wakeLock?.request('screen').then((w) => { if (st.on) wake = w; else w.release(); }).catch(() => {}); }
   else { wake?.release().catch(() => {}); wake = null; }
   if (st.cur.url) { vid.playbackRate = st.speed; if (on) vid.play().catch(() => {}); else vid.pause(); }
+  if (tube && tubeFor === st.cur) { if (on && st.beat) { tube.setPlaybackRate(st.speed); tube.seekTo(st.t + st.cur.raw.start, true); tube.playVideo(); } else tube.pauseVideo(); }
 }
-function jump(t) { st.t = Math.max(0, Math.min(st.cur.dur, t)); nextTick = Math.ceil((st.t / (st.cur.beatLen || 1)) * 2 - 0.05); if (st.cur.url) vid.currentTime = st.t + (st.cur.raw.start || 0); }
+function jump(t) { st.t = Math.max(0, Math.min(st.cur.dur, t)); nextTick = Math.ceil((st.t / (st.cur.beatLen || 1)) * 2 - 0.05); if (st.cur.url) vid.currentTime = st.t + (st.cur.raw.start || 0); if (useTube() && st.on) { tube.seekTo(st.t + st.cur.raw.start, true); hold = performance.now() + 900; } }
 function step(d) { setOn(false); const c = st.cur, k = c.beatLen || c.step; jump((d > 0 ? Math.floor(st.t / k + 0.02) + 1 : Math.ceil(st.t / k - 0.02) - 1) * k); }
 function setLoop(i) { st.loop = i; if (i >= 0) { const s = st.cur.sections[i]; if (st.t < s.a || st.t > s.b) jump(s.a); } ui(); }
 
@@ -123,7 +135,7 @@ let shown = -1, shownC = -2;
 function ui() {
   press($('views'), 'v', st.view); press($('speeds'), 's', st.speed); press($('dances'), 'id', st.cur?.id);
   const y = Math.round((((st.yaw * 180) / Math.PI) % 360 + 360) % 360); press($('angles'), 'a', y);
-  $('mirror').setAttribute('aria-pressed', st.mirror); $('beat').setAttribute('aria-pressed', st.beat); $('beat').textContent = st.cur?.beatLen ? '節拍聲' : '聲音';
+  $('mirror').setAttribute('aria-pressed', st.mirror); $('beat').setAttribute('aria-pressed', st.beat); $('beat').textContent = st.cur?.beatLen ? '節拍聲' : st.cur?.raw?.yt ? '原曲' : '聲音';
   $('mhint').textContent = st.mirror ? '鏡像開著：像照鏡子，螢幕上橘色那邊動，你就動右手右腳。' : '鏡像關著：人物用自己的左右跳，適合從背面跟。';
   $('pip').hidden = st.view === 'full'; $('loop').setAttribute('aria-pressed', st.loop >= 0); $('loop').textContent = st.loop >= 0 ? '停止重複' : '重複這一段';
   $('blocks').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.i === st.loop)));
@@ -132,6 +144,7 @@ function pick(c) {
   if (st.on) setOn(false);
   st.cur = c; st.loop = -1; shown = -1; shownC = -2; foc.on = fbody.on = false;
   vid.hidden = !c.url; if (c.url) { vid.src = c.url; vid.muted = !st.beat; vid.style.transform = c.raw.mirrored === st.mirror ? '' : 'scaleX(-1)'; } else vid.removeAttribute('src');
+  openTube(c);
   const bx = $('blocks'); bx.textContent = '';
   c.sections.forEach((s, i) => { if (!s.tag) return; const b = document.createElement('button'), f = document.createElement('i'), n = document.createElement('span'); b.type = 'button'; b.dataset.i = i; n.textContent = s.tag; b.setAttribute('aria-label', `第 ${s.tag} 段 ${s.name}`); b.append(f, n); b.onclick = () => setLoop(st.loop === i ? -1 : i); bx.append(b); });
   jump(0); ui();
@@ -169,7 +182,9 @@ function frame(now) {
   // 裝置跑不動就降解析度，動作要順比較重要
   slow = dt > 0.026 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); gl.setPixelRatio(ratio); W = 0; slow = 0; }
   if (st.on) {
-    if (c.url && !vid.paused && vid.readyState > 2) st.t = vid.currentTime - (c.raw.start || 0); else if (!c.url || vid.readyState < 1) st.t += dt * st.speed;
+    if (useTube()) { // 剛跳轉時 YouTube 回報的還是舊時間，先等一下
+      const y = tube.getCurrentTime() - c.raw.start; if (tube.getPlayerState() === 1 && (now > hold || Math.abs(y - st.t) < 0.4)) st.t = Math.max(0, y); }
+    else if (c.url && !vid.paused && vid.readyState > 2) st.t = vid.currentTime - (c.raw.start || 0); else if (!c.url || vid.readyState < 1) st.t += dt * st.speed;
     if (st.loop >= 0) { const s = c.sections[st.loop]; if (st.t >= s.b || st.t < s.a - 0.3) jump(s.a); }
     else if (st.t >= c.dur) { setOn(false); st.t = c.dur; }
     ticks();
@@ -193,11 +208,11 @@ $('play').onclick = () => setOn(!st.on); $('prev').onclick = () => step(-1); $('
 const setView = (v) => { st.view = v; st.zoom = 1; ui(); };
 $('views').onclick = (e) => { const v = e.target.dataset.v; if (v) setView(v); };
 $('pip').onclick = () => setView('full'); $('pip').setAttribute('aria-label', '回到全身');
-$('speeds').onclick = (e) => { const s = +e.target.dataset.s; if (!s) return; st.speed = s; vid.playbackRate = s; nextTick = Math.ceil((st.t / (st.cur.beatLen || 1)) * 2); ui(); };
+$('speeds').onclick = (e) => { const s = +e.target.dataset.s; if (!s) return; st.speed = s; vid.playbackRate = s; if (tube) tube.setPlaybackRate(s); nextTick = Math.ceil((st.t / (st.cur.beatLen || 1)) * 2); ui(); };
 $('angles').onclick = (e) => { const a = e.target.dataset.a; if (a == null) return; st.yaw = (+a * Math.PI) / 180; st.pitch = 0.06; setMirror(a !== '180'); };
 const setMirror = (m) => { st.mirror = m; foc.on = fbody.on = false; if (st.cur.url) vid.style.transform = st.cur.raw.mirrored === m ? '' : 'scaleX(-1)'; ui(); };
 $('mirror').onclick = () => setMirror(!st.mirror);
-$('beat').onclick = () => { st.beat = !st.beat; vid.muted = !st.beat; ui(); };
+$('beat').onclick = () => { st.beat = !st.beat; vid.muted = !st.beat; if (tube && st.on) { if (st.beat) { tube.setPlaybackRate(st.speed); tube.seekTo(st.t + st.cur.raw.start, true); hold = performance.now() + 900; tube.playVideo(); } else tube.pauseVideo(); } ui(); };
 $('loop').onclick = () => { const i = secAt(st.t); setLoop(st.loop >= 0 ? -1 : Math.max(i, st.cur.sections[0].tag ? 0 : 1)); };
 $('all').onclick = () => { setLoop(-1); jump(0); setOn(true); };
 $('seek').oninput = (e) => { if (st.loop >= 0) setLoop(-1); jump((e.target.value / 1000) * st.cur.dur); };
@@ -214,18 +229,35 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && st.
 
 // ── 影片轉 3D ──
 let src = null, stopIt = false; const pvv = document.createElement('video'); pvv.playsInline = pvv.muted = true; pvv.preload = 'auto'; $('pv').prepend(pvv);
-const page = (n) => { for (const i of [1, 2, 3]) $('s' + i).hidden = i !== n; };
-function openDlg() { if (st.on) setOn(false); $('err').textContent = ''; $('file').value = ''; page(1); $('dlg').showModal(); }
+const page = (n) => { for (const i of [1, 2, 3]) $('s' + i).hidden = i !== n; $('pv').hidden = n === 1; $('cut').hidden = n !== 2 || $('crop').value === '0'; $('dlg').classList.toggle('busy', n === 3); $('dlg').scrollTop = 0; };
+// 兩支都是 DanceVerse 的單人鏡像版，上面兩成是原版畫面
+const PICKS = [{ name: 'Love Options', who: 'BESTie', id: '88_ADZuYuAc', len: 50 }, { name: 'BAD', who: 'ATEEZ', id: 'SZpdIyO06nM', len: 34 }];
+const canShare = !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad/i.test(navigator.userAgent);
+let yp = null, yid = null;
+const closeTube = () => { try { yp?.destroy(); } catch {} yp = yid = null; $('tube').textContent = ''; $('tube').hidden = true; pvv.hidden = false; $('share').hidden = true; };
+$('ytnote').textContent = canShare ? '影片留在 YouTube，這裡只記下動作。大約要影片長度的四倍時間。' : '手機的瀏覽器不能邊播邊抓。用電腦的 Chrome 開這個網頁，抓好再把動作檔傳到手機；或在手機上把影片錄下來，選下面那個。';
+PICKS.forEach((k) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${k.name}（${k.who}）`; b.disabled = !canShare; b.onclick = () => useYt(k.id, k); $('picks').append(b); });
+$('ytgo').disabled = !canShare; $('ytgo').onclick = () => { const i = ytId($('url').value); if (i) useYt(i, { tall: /shorts/.test($('url').value) }); else $('err').textContent = '這不是 YouTube 影片的網址。'; };
+async function useYt(id, k) {
+  closeTube(); $('err').textContent = ''; pvv.hidden = true; pvv.removeAttribute('src'); $('tube').hidden = false; $('tube').classList.toggle('wide', !k.id && !k.tall); page(2); yid = id; $('go').disabled = true;
+  try {
+    const p = await player($('tube'), id); if (yid !== id) { p.destroy(); return; } yp = p;
+    const d = p.getDuration() || k.len || 60; $('st').max = Math.max(0, Math.floor(d - 3)); $('st').value = 0; $('ln').max = Math.min(60, Math.max(5, Math.floor(d))); $('ln').value = Math.min(k.len || 45, $('ln').max);
+    $('nm').value = k.name || (p.getVideoData?.().title || 'YouTube').slice(0, 24); $('share').hidden = false; kind(k.id ? 'mimi' : 'plain'); if (k.id) $('crop').value = 22; labels(); $('go').disabled = false;
+  } catch (x) { closeTube(); page(1); $('err').textContent = x.message; }
+}
+function openDlg() { if (st.on) setOn(false); $('err').textContent = ''; $('file').value = ''; closeTube(); page(1); $('dlg').showModal(); }
+$('dlg').addEventListener('close', closeTube);
 const kind = (k) => { press($('kind'), 'k', k); $('crop').value = k === 'mimi' ? 30 : 0; $('mir').checked = k === 'mimi'; labels(); };
-function labels() { const d = pvv.duration || 0; $('cropo').textContent = $('crop').value + '%'; $('cut').style.height = $('crop').value + '%'; $('cut').hidden = $('crop').value === '0';
+function labels() { const d = yp ? yp.getDuration() || 1e4 : pvv.duration || 0; $('cropo').textContent = $('crop').value + '%'; $('cut').style.height = $('crop').value + '%'; $('cut').hidden = $('crop').value === '0';
   $('sto').textContent = (+$('st').value).toFixed(1) + ' 秒'; $('lno').textContent = Math.min(+$('ln').value, Math.max(0, d - $('st').value)).toFixed(0) + ' 秒'; }
 $('kind').onclick = (e) => e.target.dataset.k && kind(e.target.dataset.k);
-$('crop').oninput = $('ln').oninput = labels; $('st').oninput = () => { pvv.currentTime = +$('st').value; labels(); };
+$('crop').oninput = $('ln').oninput = labels; $('st').oninput = () => { if (yp) yp.seekTo(+$('st').value, true); else pvv.currentTime = +$('st').value; labels(); };
 const keep = async (o) => { let ok = true; try { await store.put(o); } catch { ok = false; } const c = wrapCap(o); if (o.blob) c.url = URL.createObjectURL(o.blob); list.push(c); tabs(); pick(c); $('dlg').close(); if (!ok) { $('stip').textContent = '這台裝置存不下，關掉頁面就會不見。'; } };
 $('file').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return; $('err').textContent = '';
   if (/json/.test(f.type) || /\.json$/i.test(f.name)) { try { await keep({ ...fromFile(await f.text()), id: 'c' + Date.now() }); } catch (x) { $('err').textContent = x.message; } return; }
-  src = f; if (pvv.src) URL.revokeObjectURL(pvv.src); pvv.src = URL.createObjectURL(f);
+  closeTube(); src = f; if (pvv.src) URL.revokeObjectURL(pvv.src); pvv.src = URL.createObjectURL(f);
   pvv.onloadedmetadata = async () => {
     if (!isFinite(pvv.duration)) { await new Promise((k) => { pvv.ondurationchange = () => isFinite(pvv.duration) && k(); pvv.currentTime = 1e7; }); pvv.ondurationchange = null; }
     $('st').max = Math.max(0, Math.floor(pvv.duration - 3)); $('st').value = 0; $('ln').max = Math.max(5, Math.min(60, Math.ceil(pvv.duration))); $('ln').value = Math.min(45, Math.ceil(pvv.duration)); $('nm').value = f.name.replace(/\.[^.]+$/, '').slice(0, 24); kind('plain'); page(2); pvv.currentTime = 0.05; };
@@ -233,10 +265,10 @@ $('file').onchange = async (e) => {
 };
 $('go').onclick = async () => {
   if (busy) return; busy = true; stopIt = false; $('err').textContent = ''; page(3);
-  const start = +$('st').value, len = Math.min(+$('ln').value, pvv.duration - start), mirrored = $('mir').checked;
+  const start = +$('st').value, len = Math.min(+$('ln').value, (yp ? yp.getDuration() || 1e4 : pvv.duration) - start), mirrored = $('mir').checked;
   try {
-    const o = await capture(pvv, { start, len, crop: $('crop').value / 100, mirrored }, (s, p) => { $('pn').textContent = s; if (p == null) $('pg').removeAttribute('value'); else $('pg').value = p; }, () => stopIt || !$('dlg').open);
-    if (o) await keep({ ...o, id: 'c' + Date.now(), name: $('nm').value.trim() || '我的舞', start, mirrored, blob: src }); else page(2);
+    const yt = yid, o = await (yp ? captureTab.bind(null, yp, $('tube')) : capture.bind(null, pvv))({ start, len, crop: $('crop').value / 100, mirrored }, (s, p) => { $('pn').textContent = s; if (p == null) $('pg').removeAttribute('value'); else $('pg').value = p; }, () => stopIt || !$('dlg').open);
+    if (o) await keep({ ...o, id: 'c' + Date.now(), name: $('nm').value.trim() || '我的舞', start, mirrored, ...(yt ? { yt } : { blob: src }) }); else page(2);
   } catch (x) { console.error(x); page(2); $('err').textContent = /fetch|import|load|network/i.test(x.message) ? '辨識模型下載不下來，檢查網路再試。' : x.message; }
   busy = false;
 };

@@ -74,6 +74,15 @@ dialog h2 { font-size: 21px; } dialog form { float: right; }
 .file { display: grid; place-content: center; min-height: 110px; border: 2px dashed #9ba7f0; border-radius: 16px; font-weight: 700; cursor: pointer; position: relative; }
 .file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .file:focus-within { outline: 3px solid var(--r); }
+.yt { background: #eceefb; border-radius: 16px; padding: 14px; margin-bottom: 12px; display: grid; gap: 10px; }
+.yt label { font-weight: 700; } .urlrow { display: flex; gap: 8px; } .urlrow input { flex: 1; min-width: 0; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 10px; font-size: 16px; background: #fff; }
+.yt button { min-height: 44px; padding: 0 14px; border-radius: 10px; background: var(--stage); color: #fff; font-weight: 650; white-space: nowrap; } .yt button:disabled, .go:disabled { opacity: .45; cursor: default; }
+.picks { display: flex; flex-wrap: wrap; gap: 8px; } .picks button { background: #fff; color: var(--ink); box-shadow: inset 0 0 0 1.5px #9ba7f0; }
+.note { font-size: 14px; color: var(--mute); }
+.tube { height: min(52dvh, 460px); min-height: 300px; aspect-ratio: 9/16; } .tube.wide { height: auto; min-height: 0; width: min(440px, 100%); aspect-ratio: 16/9; } .tube iframe { width: 100%; height: 100%; display: block; border: 0; pointer-events: none; }
+dialog.busy .tube iframe { pointer-events: auto; }
+dialog .pv { width: fit-content; margin: 0 auto 12px; }
+.orig { display: grid; gap: 6px; } #otube { height: 210px; background: #000; border-radius: 14px; overflow: hidden; } #otube iframe { width: 100%; height: 100%; display: block; border: 0; }
 #s2 { display: grid; gap: 12px; } #s2 label { display: block; font-weight: 650; } #s2 input[type=range] { width: 100%; accent-color: var(--stage); height: 30px; display: block; }
 #s2 input[type=text] { width: 100%; padding: 9px 12px; border: 1.5px solid var(--line); border-radius: 10px; font-weight: 400; font-size: 16px; }
 #s2 output { font-weight: 400; color: var(--mute); } .ck input { width: 20px; height: 20px; vertical-align: -4px; margin: 0 8px 0 0; }

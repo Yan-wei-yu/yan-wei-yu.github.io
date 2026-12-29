@@ -30,16 +30,73 @@ const SW = [0, 4, 5, 6, 1, 2, 3, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17, 20
 let clock = 1;
 
 // crop：上緣切掉的比例；mirrored：影片是鏡像的
-export async function capture(video, { start, len, crop, mirrored }, note, stop) {
-  const L = await landmarker(note);
+export const capture = (video, o, note, stop) => run({ W: video.videoWidth, H: video.videoHeight, dur: video.duration, draw: (cx, ...a) => cx.drawImage(video, ...a), drive: (...a) => playFile(video, ...a) }, o, note, stop);
+
+// 一邊播 YouTube 一邊抓：畫面來自使用者自己按「分享這個分頁」，只留下動作，不留影片
+export async function captureTab(p, box, o, note, stop) {
+  let stream;
+  try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, displaySurface: 'browser' }, audio: false, preferCurrentTab: true, selfBrowserSurface: 'include', surfaceSwitching: 'exclude' }); }
+  catch (e) { if (e.name === 'NotAllowedError') throw new Error('要按「分享」才抓得到畫面。影片只在你的電腦上看，不會傳出去'); throw e; }
+  const v = document.createElement('video'); v.muted = true; v.srcObject = stream; let gone = false; stream.getVideoTracks()[0].onended = () => { gone = true; };
+  try {
+    await v.play(); await new Promise((r) => setTimeout(r, 400));
+    const k = v.videoWidth / innerWidth;
+    if (Math.abs(v.videoHeight / innerHeight / k - 1) > 0.04) throw new Error('分享的時候要選「這個分頁」，不是整個螢幕或別的視窗');
+    const b = box.getBoundingClientRect(), H = 1000, W = (H * b.width) / b.height;
+    return await run({ W, H, dur: p.getDuration() || 1e4,
+      draw: (cx, x, y, w, h, ...to) => { const q = box.getBoundingClientRect(), s = v.videoWidth / innerWidth, u = (q.height / H) * s; cx.drawImage(v, q.left * s + x * u, q.top * s + y * u, w * u, h * u, ...to); },
+      drive: (...a) => playTube(p, v, () => gone, ...a) }, o, note, stop);
+  } finally { stream.getTracks().forEach((t) => t.stop()); try { p.pauseVideo(); } catch {} }
+}
+// YouTube 會先播廣告，所以只在影片時間真的往前走的時候抓
+async function playTube(p, v, gone, start, end, grab, tell, stop, note) {
+  note('等 YouTube 開始播，有廣告就按略過'); p.mute(); p.seekTo(start, true); p.setPlaybackRate(0.25); p.playVideo();
+  let last = -1, cost = 0.12, rate = 0.25, idle = performance.now(), began = false;
+  while (true) {
+    if (stop()) return false; if (gone()) throw new Error('分頁分享中斷了，再按一次開始');
+    await new Promise((r) => { const t = setTimeout(r, 120); if (v.requestVideoFrameCallback) v.requestVideoFrameCallback(() => { clearTimeout(t); r(); }); });
+    const t = p.getCurrentTime(), s = p.getPlayerState();
+    if (s === 0 || t >= end - 0.02) { if (began) return true; }
+    if (s !== 1 || t < start - 0.3 || t <= last + 0.004) { if (performance.now() - idle > (began ? 20000 : 150000)) throw new Error('YouTube 停住了，按一下影片播放再試一次'); continue; }
+    if (last < 0) { last = t; continue; }
+    idle = performance.now(); began = true; last = t; const a = performance.now(); grab(t); cost += ((performance.now() - a) / 1000 - cost) * 0.1; tell(t);
+    const want = cost < 0.07 ? 0.5 : 0.25; if (want !== rate) { rate = want; p.setPlaybackRate(rate); }
+  }
+}
+async function playFile(video, start, end, grab, tell, stop) {
+  await seek(video, start);
+  if (video.requestVideoFrameCallback) { // 邊慢慢播邊抓，比一格一格跳快很多
+    let cost = 0.09;
+    const ok = await new Promise((done, no) => {
+      const idle = setInterval(() => { if (stop()) fin(false); }, 300);
+      const fin = (v) => { clearInterval(idle); video.onended = null; video.pause(); done(v); };
+      const on = (_, meta) => {
+        try {
+          if (stop()) return fin(false);
+          if (meta.mediaTime >= end - 0.01) return fin(true);
+          const a = performance.now(); grab(meta.mediaTime); cost += ((performance.now() - a) / 1000 - cost) * 0.15;
+          video.playbackRate = Math.max(0.1, Math.min(1, 0.045 / (cost + 0.012)));
+          tell(meta.mediaTime); video.requestVideoFrameCallback(on);
+        } catch (e) { clearInterval(idle); video.pause(); no(e); }
+      };
+      video.onended = () => fin(true); video.requestVideoFrameCallback(on); video.playbackRate = 0.4; video.play().catch(no);
+    });
+    video.playbackRate = 1; return ok;
+  }
+  for (let t = start; t < end - 0.03; t += 1 / FPS) { if (stop()) return false; await seek(video, t); grab(t); tell(t); await new Promise((r) => setTimeout(r)); }
+  return true;
+}
+
+async function run(src, { start, len, crop, mirrored }, note, stop) {
+  const L = await landmarker(note); len = Math.min(len, src.dur - start);
   const n = Math.max(2, Math.floor(len * FPS)), F = new Float32Array(n * K).fill(NaN);
-  const W = video.videoWidth, H = video.videoHeight, top = Math.round(H * crop), h = H - top;
+  const { W, H } = src, top = Math.round(H * crop), h = H - top;
   const s = Math.min(1, 720 / Math.max(W, h)), cv = document.createElement('canvas');
   cv.width = Math.round(W * s); cv.height = Math.round(h * s);
   const cx = cv.getContext('2d');
   const scale = [], got = []; // got：每次抓到的 {t, 一格資料}
   const grab = (t) => {
-    cx.drawImage(video, 0, top, W, h, 0, 0, cv.width, cv.height);
+    src.draw(cx, 0, top, W, h, 0, 0, cv.width, cv.height);
     clock += 34;
     const r = L.detectForVideo(cv, clock), w = r.poseWorldLandmarks?.[0], im = r.poseLandmarks?.[0];
     if (!w || !im) return;
@@ -53,30 +110,8 @@ export async function capture(video, { start, len, crop, mirrored }, note, stop)
     f[RX] = ((im[23].x + im[24].x) / 2 - 0.5) * cv.width * m;
     got.push({ t, f, iw: (Math.abs(im[11].x - im[12].x) * cv.width) / Math.max(4, px) });
   };
-  const end = Math.min(start + len, video.duration), tell = (t) => { const p = Math.min(1, (t - start) / (end - start)); note(`抓動作 ${Math.round(p * 100)}%`, p); };
-  await seek(video, start);
-  if (video.requestVideoFrameCallback) { // 邊慢慢播邊抓，比一格一格跳快很多
-    let cost = 0.09;
-    const ok = await new Promise((done, no) => {
-      let idle = setInterval(() => { if (stop()) fin(false); }, 300);
-      const fin = (v) => { clearInterval(idle); video.onended = null; video.pause(); done(v); };
-      const on = (_, meta) => {
-        try {
-          if (stop()) return fin(false);
-          if (meta.mediaTime >= end - 0.01) return fin(true);
-          const a = performance.now(); grab(meta.mediaTime); cost += ((performance.now() - a) / 1000 - cost) * 0.15;
-          video.playbackRate = Math.max(0.1, Math.min(1, 0.045 / (cost + 0.012)));
-          tell(meta.mediaTime); video.requestVideoFrameCallback(on);
-        } catch (e) { clearInterval(idle); video.pause(); no(e); }
-      };
-      video.onended = () => fin(true); video.requestVideoFrameCallback(on); video.playbackRate = 0.4; video.play().catch(no);
-    });
-    video.playbackRate = 1; if (!ok) return null;
-  } else for (let i = 0; i < n; i++) {
-    if (stop()) return null;
-    const t = Math.min(start + i / FPS, video.duration - 0.03); await seek(video, t); grab(t); tell(t);
-    await new Promise((r) => setTimeout(r));
-  }
+  const end = start + len, tell = (t) => { const p = Math.max(0, Math.min(1, (t - start) / len)); note(`抓動作 ${Math.round(p * 100)}%`, p); };
+  if (!(await src.drive(start, end, grab, tell, stop, note))) return null;
   // 對齊成固定每秒 20 格
   let seen = 0, g = 0; const iw = new Float32Array(n).fill(NaN); got.sort((a, b) => a.t - b.t);
   for (let i = 0; i < n && got.length; i++) {
@@ -190,5 +225,5 @@ export class Captured {
 const db = () => new Promise((ok, no) => { const r = indexedDB.open('slow-dance', 1); r.onupgradeneeded = () => r.result.createObjectStore('d', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
 const tx = async (mode, f) => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction('d', mode), r = f(t.objectStore('d')); t.oncomplete = () => { d.close(); ok(r.result); }; t.onerror = t.onabort = () => { d.close(); no(t.error); }; }); };
 export const store = { all: () => tx('readonly', (s) => s.getAll()), put: (o) => tx('readwrite', (s) => s.put(o)), del: (id) => tx('readwrite', (s) => s.delete(id)) };
-export function toFile(o) { let b = ''; const u = new Uint8Array(o.data.buffer, o.data.byteOffset, o.data.byteLength); for (let i = 0; i < u.length; i += 8192) b += String.fromCharCode(...u.subarray(i, i + 8192)); return JSON.stringify({ kind: 'slow-dance', v: 1, name: o.name, fps: o.fps, n: o.n, data: btoa(b) }); }
-export function fromFile(txt) { const j = JSON.parse(txt); const n = j.n | 0; if (j.kind !== 'slow-dance' || !(n > 1) || !(j.fps > 0)) throw new Error('這不是慢慢跳的動作檔'); const u = Uint8Array.from(atob(j.data), (c) => c.charCodeAt(0)); if (u.length !== n * K * 2) throw new Error('動作檔不完整'); return { name: String(j.name || '匯入的舞').slice(0, 40), fps: +j.fps, n, data: new Int16Array(u.buffer) }; }
+export function toFile(o) { let b = ''; const u = new Uint8Array(o.data.buffer, o.data.byteOffset, o.data.byteLength); for (let i = 0; i < u.length; i += 8192) b += String.fromCharCode(...u.subarray(i, i + 8192)); return JSON.stringify({ kind: 'slow-dance', v: 1, name: o.name, fps: o.fps, n: o.n, yt: o.yt, start: o.start, mirrored: o.mirrored, data: btoa(b) }); }
+export function fromFile(txt) { const j = JSON.parse(txt); const n = j.n | 0; if (j.kind !== 'slow-dance' || !(n > 1) || !(j.fps > 0)) throw new Error('這不是慢慢跳的動作檔'); const u = Uint8Array.from(atob(j.data), (c) => c.charCodeAt(0)); if (u.length !== n * K * 2) throw new Error('動作檔不完整'); return { name: String(j.name || '匯入的舞').slice(0, 40), fps: +j.fps, n, yt: /^[\w-]{11}$/.test(j.yt) ? j.yt : undefined, start: +j.start || 0, mirrored: !!j.mirrored, data: new Int16Array(u.buffer) }; }

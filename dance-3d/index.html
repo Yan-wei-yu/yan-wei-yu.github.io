@@ -49,6 +49,8 @@
       <ol id="cues"></ol>
     </article>
 
+    <div class="orig" id="orig" hidden><div id="otube"></div><p class="note" id="ocap"></p></div>
+
     <div class="opts">
       <div class="row" role="group" aria-label="站的方向" id="angles"><button type="button" data-a="0">正面</button><button type="button" data-a="90">側面</button><button type="button" data-a="180">背面</button></div>
       <button type="button" class="tog" id="mirror" aria-pressed="true">鏡像</button>
@@ -61,18 +63,23 @@
 <dialog id="dlg" aria-labelledby="dt">
   <form method="dialog"><button class="x" aria-label="關閉">關閉</button></form>
   <h2 id="dt">把影片變成 3D</h2>
-  <p class="sub">選一段只有一個人、全身入鏡的影片。影片只在你的裝置裡處理，不會上傳。</p>
+  <p class="sub">選只有一個人、全身入鏡的影片。都在你的裝置裡處理，不會上傳。</p>
   <div id="s1">
-    <label class="file"><input type="file" id="file" accept="video/*,.json,application/json">選影片，或匯入動作檔</label>
+    <div class="yt"><label for="url">貼 YouTube 網址，邊播邊抓動作</label>
+      <div class="urlrow"><input type="url" id="url" placeholder="https://youtube.com/shorts/…" autocomplete="off"><button type="button" id="ytgo">用這支</button></div>
+      <div class="picks" id="picks"></div>
+      <p class="note" id="ytnote"></p></div>
+    <label class="file"><input type="file" id="file" accept="video/*,.json,application/json">用手邊的影片，或匯入動作檔</label>
   </div>
+  <div class="pv" id="pv" hidden><div class="tube" id="tube" hidden></div><div class="cut" id="cut"><span>這塊不看</span></div></div>
   <div id="s2" hidden>
-    <div class="pv" id="pv"><div class="cut" id="cut"><span>這塊不看</span></div></div>
     <label>舞名<input type="text" id="nm" maxlength="24"></label>
     <div class="row" role="group" aria-label="影片類型" id="kind"><button type="button" data-k="plain">一般影片</button><button type="button" data-k="mimi">上面有原版畫面的鏡像教學</button></div>
     <label>上面切掉 <output id="cropo"></output><input type="range" id="crop" min="0" max="60" value="0"></label>
     <label class="ck"><input type="checkbox" id="mir">影片已經是鏡像</label>
     <label>從第幾秒開始 <output id="sto"></output><input type="range" id="st" min="0" max="0" step="0.5" value="0"></label>
     <label>抓多長 <output id="lno"></output><input type="range" id="ln" min="5" max="60" step="1" value="45"></label>
+    <p class="note" id="share" hidden>按下去之後，瀏覽器會問要不要分享，選「這個分頁」再按「分享」。抓的時候這個分頁要一直開在前面。</p>
     <button type="button" class="go" id="go">開始轉成 3D</button>
   </div>
   <div id="s3" hidden><progress id="pg" max="1"></progress><p id="pn" role="status"></p><button type="button" id="cancel">取消</button></div>
