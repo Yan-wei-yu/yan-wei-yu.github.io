@@ -15,7 +15,7 @@ gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setPixelRati
 const scene = new T.Scene(); scene.background = new T.Color(COL.stage); 
 scene.add(new T.HemisphereLight(0xffffff, 0x6a76e0, 1.9));
 const sun = new T.DirectionalLight(0xfff1e2, 2.5); sun.position.set(1.6, 4.2, 3.2); sun.castShadow = true;
-sun.shadow.mapSize.set(1536, 1536); Object.assign(sun.shadow.camera, { left: -1.8, right: 1.8, top: 2.2, bottom: -1.2, near: 1, far: 9 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.012; sun.shadow.radius = 5; scene.add(sun, sun.target);
+sun.shadow.mapSize.set(1536, 1536); Object.assign(sun.shadow.camera, { left: -1.8, right: 1.8, top: 2.2, bottom: -1.2, near: 1, far: 9 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 5; scene.add(sun, sun.target);
 const rim = new T.DirectionalLight(0x9fb0ff, 1.5); rim.position.set(-2.5, 2.5, -3); scene.add(rim);
 const pool = document.createElement('canvas'); pool.width = pool.height = 256; { const x = pool.getContext('2d'), g = x.createRadialGradient(128, 128, 30, 128, 128, 127); g.addColorStop(0, '#fff'); g.addColorStop(0.45, '#999'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); }
 const floor = new T.Mesh(new T.CircleGeometry(4.6, 64), new T.MeshStandardMaterial({ color: 0x3f50d6, roughness: 0.95, transparent: true, alphaMap: new T.CanvasTexture(pool) })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
@@ -35,7 +35,7 @@ function suitMat() {
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vB; uniform vec3 suit;').replace('#include <color_fragment>', `#include <color_fragment>
       float ax = abs(vB.x);
       float neck = ax < .085 ? (vB.z > 0. ? 1.315 : 1.36) + pow(ax / .085, 4.) * .11 : 1.5;
-      float arm = vB.y > 1.27 ? .158 - (vB.y - 1.27) * .38 : .2;
+      float arm = mix(.2, .158, smoothstep(1.2, 1.28, vB.y)) - max(0., vB.y - 1.28) * .38;
       float a = min(vB.y - 1.118, min(neck - vB.y, arm - ax));
       float b = min(vB.y - .735, 1.004 - vB.y);
       float d = max(a, b), w = fwidth(d) + 1e-5;
@@ -79,7 +79,7 @@ function want(view) {
   if (view === 'R' || view === 'L') return { p: mx(m('md0' + view, 'hand' + view)), r: 0.215 };
   if (view === 'hands') { const c = m('md0R', 'md0L'); return { p: mx(c), r: Math.max(0.24, p.md0R.distanceTo(p.md0L) / 2 + 0.17) }; }
   if (view === 'feet') { const c = m('toeR', 'toeL'); c.y = Math.min(0.32, c.y * 0.6 + 0.14); return { p: mx(c), r: Math.max(0.33, p.toeR.distanceTo(p.toeL) / 2 + 0.24) }; }
-  return { p: mx(new T.Vector3(p.hips.x * 0.75, 0.93, p.hips.z * 0.5)), r: 1.0 };
+  return { p: mx(new T.Vector3(p.hips.x * 0.75, 1.0, p.hips.z * 0.5)), r: 1.12 };
 }
 function ease(f, w, dt, k) { if (!f.on) { f.p.copy(w.p); f.r = w.r; f.on = true; return; } const a = 1 - Math.exp(-dt / k); f.p.lerp(w.p, a); f.r += (w.r - f.r) * a; }
 function aim(cam, f, aspect, zoom, pitch) {
