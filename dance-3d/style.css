@@ -19,10 +19,10 @@ button { cursor: pointer; border: 0; background: none; touch-action: manipulatio
 
 .stage { position: relative; height: 54dvh; min-height: 330px; background: var(--stage); overflow: hidden; }
 #cv { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
-.count { position: absolute; left: 16px; top: 8px; color: #fff; pointer-events: none; max-width: 46%; }
+.count { position: absolute; left: 10px; top: 8px; color: #fff; pointer-events: none; max-width: 46%; background: #2b3bb8d9; border-radius: 16px; padding: 6px 12px 8px; }
 .count b { font: 64px/1 Num, sans-serif; display: block; font-variant-numeric: tabular-nums; }
-.count span { display: inline-block; font-size: 16px; font-weight: 700; line-height: 1.35; text-shadow: 0 1px 6px #1a2590; }
-.legend { position: absolute; left: 16px; bottom: 10px; color: #fff; font-size: 13px; pointer-events: none; display: flex; align-items: center; gap: 6px; }
+.count span { display: inline-block; font-size: 16px; font-weight: 700; line-height: 1.35; }
+.legend { position: absolute; left: 16px; bottom: 10px; color: #fff; font-size: 13px; pointer-events: none; display: flex; align-items: center; gap: 6px; background: #2b3bb8d9; border-radius: 99px; padding: 3px 12px; margin-left: -6px; }
 .legend i { width: 11px; height: 11px; border-radius: 50%; } .legend .r { background: var(--r); } .legend .l { background: var(--l); margin-left: 8px; }
 .pip { position: absolute; right: 12px; top: 12px; width: 27%; max-width: 170px; aspect-ratio: 3/4; border: 2px solid #ffffffb0; border-radius: 14px; }
 .pip span { position: absolute; left: 8px; bottom: 5px; color: #fff; font-size: 13px; font-weight: 700; }

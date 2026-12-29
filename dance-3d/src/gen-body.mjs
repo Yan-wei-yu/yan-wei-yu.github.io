@@ -109,7 +109,7 @@ for (const s of SIDES) { const k = sgn(s), L = [];
 }
 for (const s of SIDES) { const k = sgn(s), x = 0.088 * k;
   const up = union([[cone([x, 0.105, -0.004], [x, 0.06, -0.012], 0.036, 0.038), 0.03], [cone([x, 0.036, -0.03], [x + 0.004 * k, 0.034, 0.1], 0.036, 0.0395), 0.03], [cone([x + 0.004 * k, 0.032, 0.1], [x + 0.002 * k, 0.026, 0.155], 0.0395, 0.031), 0.006]]);
-  const shoe = (X, Y, Z) => Math.max(up(X, Y, Z), -Y + 0.0005, Y - 0.128);
+  const shoe = (X, Y, Z) => Math.max(up(X, Y, Z), -Y + 0.0005);
   parts.push({ name: 'shoe' + s, ...nets(shoe, [x - 0.07, -0.02, -0.1], [x + 0.07, 0.15, 0.21], 0.0055), w: ([, y, z]) => { const o = {}; if (y > 0.09) { ramp(o, 1, R01(0.135, 0.09, y), 'shin' + s, 'hAnk' + s, 'foot' + s); return o; } ramp(o, 1, R01(0.105, 0.145, z), 'foot' + s, null, 'toe' + s); return o; } });
 }
 const head = [], bufs = []; let off = 0;

@@ -12,12 +12,13 @@ const cv = $('cv'); let gl;
 try { gl = new T.WebGLRenderer({ canvas: cv, antialias: true }); }
 catch (e) { $('load').textContent = '這個瀏覽器沒有開 3D 繪圖（WebGL），換 Chrome 或 Safari 再開一次。'; throw e; }
 gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setPixelRatio(Math.min(2, devicePixelRatio));
-const scene = new T.Scene(); scene.background = new T.Color(COL.stage); scene.fog = new T.Fog(COL.stage, 7, 15);
+const scene = new T.Scene(); scene.background = new T.Color(COL.stage); 
 scene.add(new T.HemisphereLight(0xffffff, 0x6a76e0, 1.9));
 const sun = new T.DirectionalLight(0xfff1e2, 2.5); sun.position.set(1.6, 4.2, 3.2); sun.castShadow = true;
 sun.shadow.mapSize.set(1536, 1536); Object.assign(sun.shadow.camera, { left: -1.8, right: 1.8, top: 2.2, bottom: -1.2, near: 1, far: 9 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.012; sun.shadow.radius = 5; scene.add(sun, sun.target);
 const rim = new T.DirectionalLight(0x9fb0ff, 1.5); rim.position.set(-2.5, 2.5, -3); scene.add(rim);
-const floor = new T.Mesh(new T.CircleGeometry(14, 48), new T.MeshStandardMaterial({ color: 0x3f50d6, roughness: 0.95 })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const pool = document.createElement('canvas'); pool.width = pool.height = 256; { const x = pool.getContext('2d'), g = x.createRadialGradient(128, 128, 30, 128, 128, 127); g.addColorStop(0, '#fff'); g.addColorStop(0.45, '#999'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); }
+const floor = new T.Mesh(new T.CircleGeometry(4.6, 64), new T.MeshStandardMaterial({ color: 0x3f50d6, roughness: 0.95, transparent: true, alphaMap: new T.CanvasTexture(pool) })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 { // 地上的定位膠帶
   const m = new T.MeshBasicMaterial({ color: 0x8794ff }), tape = (w, h, x, z, r = 0) => { const t = new T.Mesh(new T.PlaneGeometry(w, h), m); t.rotation.set(-Math.PI / 2, 0, r); t.position.set(x, 0.002, z); scene.add(t); };
   tape(0.22, 0.022, 0, 0, Math.PI / 4); tape(0.22, 0.022, 0, 0, -Math.PI / 4);
@@ -78,7 +79,7 @@ function want(view) {
   if (view === 'R' || view === 'L') return { p: mx(m('md0' + view, 'hand' + view)), r: 0.215 };
   if (view === 'hands') { const c = m('md0R', 'md0L'); return { p: mx(c), r: Math.max(0.24, p.md0R.distanceTo(p.md0L) / 2 + 0.17) }; }
   if (view === 'feet') { const c = m('toeR', 'toeL'); c.y = Math.min(0.32, c.y * 0.6 + 0.14); return { p: mx(c), r: Math.max(0.33, p.toeR.distanceTo(p.toeL) / 2 + 0.24) }; }
-  return { p: mx(new T.Vector3(p.hips.x * 0.75, 0.93, p.hips.z * 0.5)), r: 1.06 };
+  return { p: mx(new T.Vector3(p.hips.x * 0.75, 0.93, p.hips.z * 0.5)), r: 1.0 };
 }
 function ease(f, w, dt, k) { if (!f.on) { f.p.copy(w.p); f.r = w.r; f.on = true; return; } const a = 1 - Math.exp(-dt / k); f.p.lerp(w.p, a); f.r += (w.r - f.r) * a; }
 function aim(cam, f, aspect, zoom, pitch) {
@@ -158,10 +159,12 @@ function hud(t) {
 }
 
 // ── 每一格 ──
-let last = performance.now(), W = 0, H = 0;
+let last = performance.now(), W = 0, H = 0, slow = 0, ratio = Math.min(2, devicePixelRatio);
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000); last = now; const c = st.cur; if (!c) return;
+  // 裝置跑不動就降解析度，動作要順比較重要
+  slow = dt > 0.026 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); gl.setPixelRatio(ratio); W = 0; slow = 0; }
   if (st.on) {
     if (c.url && !vid.paused && vid.readyState > 2) st.t = vid.currentTime - (c.raw.start || 0); else if (!c.url || vid.readyState < 1) st.t += dt * st.speed;
     if (st.loop >= 0) { const s = c.sections[st.loop]; if (st.t >= s.b || st.t < s.a - 0.3) jump(s.a); }
@@ -220,7 +223,9 @@ $('file').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return; $('err').textContent = '';
   if (/json/.test(f.type) || /\.json$/i.test(f.name)) { try { await keep({ ...fromFile(await f.text()), id: 'c' + Date.now() }); } catch (x) { $('err').textContent = x.message; } return; }
   src = f; if (pvv.src) URL.revokeObjectURL(pvv.src); pvv.src = URL.createObjectURL(f);
-  pvv.onloadedmetadata = () => { $('st').max = Math.max(0, Math.floor(pvv.duration - 3)); $('st').value = 0; $('ln').max = Math.max(5, Math.min(60, Math.ceil(pvv.duration))); $('ln').value = Math.min(45, Math.ceil(pvv.duration)); $('nm').value = f.name.replace(/\.[^.]+$/, '').slice(0, 24); kind('plain'); page(2); pvv.currentTime = 0.05; };
+  pvv.onloadedmetadata = async () => {
+    if (!isFinite(pvv.duration)) { await new Promise((k) => { pvv.ondurationchange = () => isFinite(pvv.duration) && k(); pvv.currentTime = 1e7; }); pvv.ondurationchange = null; }
+    $('st').max = Math.max(0, Math.floor(pvv.duration - 3)); $('st').value = 0; $('ln').max = Math.max(5, Math.min(60, Math.ceil(pvv.duration))); $('ln').value = Math.min(45, Math.ceil(pvv.duration)); $('nm').value = f.name.replace(/\.[^.]+$/, '').slice(0, 24); kind('plain'); page(2); pvv.currentTime = 0.05; };
   pvv.onerror = () => { page(1); $('err').textContent = '這個影片格式打不開，換成 MP4 再試。'; };
 };
 $('go').onclick = async () => {
