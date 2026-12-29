@@ -20,6 +20,7 @@ button { cursor: pointer; border: 0; background: none; touch-action: manipulatio
 .stage { position: relative; height: 54dvh; min-height: 330px; background: var(--stage); overflow: hidden; }
 #cv { width: 100%; height: 100%; display: block; touch-action: pan-y; cursor: grab; }
 .count { position: absolute; left: 10px; top: 8px; color: #fff; pointer-events: none; max-width: 46%; background: #2b3bb8d9; border-radius: 16px; padding: 6px 12px 8px; }
+.count:has(#num:empty) { display: none; }
 .count b { font: 64px/1 Num, sans-serif; display: block; font-variant-numeric: tabular-nums; }
 .count span { display: inline-block; font-size: 16px; font-weight: 700; line-height: 1.35; }
 .legend { position: absolute; left: 16px; bottom: 10px; color: #fff; font-size: 13px; pointer-events: none; display: flex; align-items: center; gap: 6px; background: #2b3bb8d9; border-radius: 99px; padding: 3px 12px; margin-left: -6px; }

@@ -37,34 +37,81 @@ export async function capture(video, { start, len, crop, mirrored }, note, stop)
   const s = Math.min(1, 960 / Math.max(W, h)), cv = document.createElement('canvas');
   cv.width = Math.round(W * s); cv.height = Math.round(h * s);
   const cx = cv.getContext('2d', { willReadFrequently: true });
-  const scale = []; let seen = 0;
-  for (let i = 0; i < n; i++) {
-    if (stop()) return null;
-    await seek(video, Math.min(start + i / FPS, video.duration - 0.03));
+  const scale = [], got = []; // got：每次抓到的 {t, 一格資料}
+  const grab = (t) => {
     cx.drawImage(video, 0, top, W, h, 0, 0, cv.width, cv.height);
-    clock += Math.round(1000 / FPS);
-    const r = L.detectForVideo(cv, clock);
-    const w = r.poseWorldLandmarks?.[0], im = r.poseLandmarks?.[0];
-    if (w && im) {
-      seen++;
-      const m = mirrored ? -1 : 1, o = i * K;
-      for (let j = 0; j < 33; j++) { const q = w[mirrored ? SW[j] : j]; F[o + j * 3] = q.x * m; F[o + j * 3 + 1] = -q.y; F[o + j * 3 + 2] = -q.z; }
-      const hands = [r.leftHandWorldLandmarks?.[0], r.rightHandWorldLandmarks?.[0]]; if (mirrored) hands.reverse();
-      hands.forEach((hd, a) => { const b = o + (a ? RH : LH); F[o + (a ? HR : HL)] = hd?.length ? 1 : 0; if (hd?.length) for (let j = 0; j < 21; j++) { F[b + j * 3] = hd[j].x * m; F[b + j * 3 + 1] = -hd[j].y; F[b + j * 3 + 2] = -hd[j].z; } });
-      const px = Math.hypot((im[11].x + im[12].x - im[23].x - im[24].x) * cv.width, (im[11].y + im[12].y - im[23].y - im[24].y) * cv.height) / 2;
-      const me = Math.hypot(w[11].x + w[12].x - w[23].x - w[24].x, w[11].y + w[12].y - w[23].y - w[24].y) / 2;
-      if (px > 4) scale.push(me / px);
-      F[o + RX] = ((im[23].x + im[24].x) / 2 - 0.5) * cv.width * m;
-    }
-    if (i % 4 === 0) note(`抓動作 ${Math.round((i / n) * 100)}%`, i / n);
-    if (i % 2 === 0) await new Promise((r2) => setTimeout(r2));
+    clock += 34;
+    const r = L.detectForVideo(cv, clock), w = r.poseWorldLandmarks?.[0], im = r.poseLandmarks?.[0];
+    if (!w || !im) return;
+    const f = new Float32Array(K).fill(NaN), m = mirrored ? -1 : 1;
+    for (let q = 0; q < 33; q++) { const p = w[mirrored ? SW[q] : q]; f[q * 3] = p.x * m; f[q * 3 + 1] = -p.y; f[q * 3 + 2] = -p.z; }
+    const hands = [r.leftHandWorldLandmarks?.[0], r.rightHandWorldLandmarks?.[0]]; if (mirrored) hands.reverse();
+    hands.forEach((hd, a) => { const b = a ? RH : LH; f[a ? HR : HL] = hd?.length ? 1 : 0; if (hd?.length) for (let q = 0; q < 21; q++) { f[b + q * 3] = hd[q].x * m; f[b + q * 3 + 1] = -hd[q].y; f[b + q * 3 + 2] = -hd[q].z; } });
+    const px = Math.hypot((im[11].x + im[12].x - im[23].x - im[24].x) * cv.width, (im[11].y + im[12].y - im[23].y - im[24].y) * cv.height) / 2;
+    const me = Math.hypot(w[11].x + w[12].x - w[23].x - w[24].x, w[11].y + w[12].y - w[23].y - w[24].y) / 2;
+    if (px > 4) scale.push(me / px);
+    f[RX] = ((im[23].x + im[24].x) / 2 - 0.5) * cv.width * m;
+    got.push({ t, f });
+  };
+  const end = Math.min(start + len, video.duration), tell = (t) => { const p = Math.min(1, (t - start) / (end - start)); note(`抓動作 ${Math.round(p * 100)}%`, p); };
+  await seek(video, start);
+  if (video.requestVideoFrameCallback) { // 邊慢慢播邊抓，比一格一格跳快很多
+    let cost = 0.09;
+    const ok = await new Promise((done, no) => {
+      let idle = setInterval(() => { if (stop()) fin(false); }, 300);
+      const fin = (v) => { clearInterval(idle); video.onended = null; video.pause(); done(v); };
+      const on = (_, meta) => {
+        try {
+          if (stop()) return fin(false);
+          if (meta.mediaTime >= end - 0.01) return fin(true);
+          const a = performance.now(); grab(meta.mediaTime); cost += ((performance.now() - a) / 1000 - cost) * 0.15;
+          video.playbackRate = Math.max(0.1, Math.min(1, 0.045 / (cost + 0.012)));
+          tell(meta.mediaTime); video.requestVideoFrameCallback(on);
+        } catch (e) { clearInterval(idle); video.pause(); no(e); }
+      };
+      video.onended = () => fin(true); video.requestVideoFrameCallback(on); video.playbackRate = 0.4; video.play().catch(no);
+    });
+    video.playbackRate = 1; if (!ok) return null;
+  } else for (let i = 0; i < n; i++) {
+    if (stop()) return null;
+    const t = Math.min(start + i / FPS, video.duration - 0.03); await seek(video, t); grab(t); tell(t);
+    await new Promise((r) => setTimeout(r));
+  }
+  // 對齊成固定每秒 20 格
+  let seen = 0, g = 0; got.sort((a, b) => a.t - b.t);
+  for (let i = 0; i < n && got.length; i++) {
+    const t = start + i / FPS; while (g + 1 < got.length && got[g + 1].t <= t) g++;
+    const a = got[g], b = got[Math.min(g + 1, got.length - 1)], u = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0;
+    if (Math.min(Math.abs(a.t - t), Math.abs(b.t - t)) > 0.25) continue;
+    seen++; for (let q = 0; q < K; q++) { const x = a.f[q], y = b.f[q]; F[i * K + q] = x !== x ? y : y !== y ? x : Math.abs(x - y) > 0.5 && q < 99 ? (u < 0.5 ? x : y) : x + (y - x) * u; }
   }
   if (seen < n * 0.3) throw new Error('大部分畫面抓不到人。換一段全身入鏡的，或調整上面切掉多少');
   scale.sort((a, b) => a - b); const mp = scale[scale.length >> 1] || 0;
   const xs = []; for (let i = 0; i < n; i++) if (F[i * K + RX] === F[i * K + RX]) xs.push(F[i * K + RX]);
   xs.sort((a, b) => a - b); const mid = xs[xs.length >> 1];
   for (let i = 0; i < n; i++) F[i * K + RX] = (F[i * K + RX] - mid) * mp;
+  unflip(F, n);
   return { fps: FPS, n, data: pack(clean(F, n)) };
+}
+
+// 辨識模型偶爾會把正面看成背面（左右標反、前後深度相反）。真的轉身時肩膀會先變窄，沒變窄就翻面的是看錯。
+export function turnFrame(F, o) {
+  for (let j = 0; j < 33; j++) if (SW[j] >= j) for (let c = 0; c < 3; c++) { const a = o + j * 3 + c, b = o + SW[j] * 3 + c, t = F[a]; F[a] = F[b]; F[b] = t; }
+  for (let j = 0; j < 33; j++) F[o + j * 3 + 2] *= -1;
+  for (let c = 0; c < 63; c++) { const t = F[o + LH + c]; F[o + LH + c] = F[o + RH + c]; F[o + RH + c] = t; }
+  const t = F[o + HL]; F[o + HL] = F[o + HR]; F[o + HR] = t;
+}
+export function unflip(F, n) {
+  const w = []; for (let i = 0; i < n; i++) { const o = i * K; w.push((F[o + 33] - F[o + 36] + (F[o + 69] - F[o + 72]) * 1.4) / 2); }
+  const wide = w.filter((v) => v === v).map(Math.abs).sort((a, b) => a - b), med = wide[Math.floor(wide.length * 0.6)] || 0;
+  let face = 1, prev = 0, flips = 0; const R = Math.round(FPS * 0.3);
+  for (let i = 0; i < n; i++) {
+    if (w[i] !== w[i] || Math.abs(w[i]) < med * 0.3) continue;
+    const s = Math.sign(w[i]);
+    if (prev && s !== prev) { let thin = 0; for (let j = Math.max(0, i - R); j <= Math.min(n - 1, i + R); j++) if (Math.abs(w[j]) < med * 0.4) thin++; if (thin >= 2) face = -face; }
+    prev = s; if (s !== face) { turnFrame(F, i * K); flips++; }
+  }
+  return flips;
 }
 
 // 補洞、平滑

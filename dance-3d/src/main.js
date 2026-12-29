@@ -2,7 +2,7 @@ import * as T from 'three';
 import { BONES, restOf, Rig } from './rig.js';
 import { parseBody, SCALE } from './mesh.js';
 import { DANCES } from './dances.js';
-import { capture, Captured, store, toFile, fromFile } from './capture.js';
+import { capture, Captured, store, toFile, fromFile, turnFrame, K } from './capture.js';
 
 const $ = (i) => document.getElementById(i);
 const COL = { R: 0xff7a45, L: 0x38d9a9, skin: 0xf3e7da, hair: 0x231d3d, suit: 0x171c4f, stage: 0x2b3bb8 };
@@ -62,6 +62,7 @@ const ready = fetch('body.bin').then((r) => { if (!r.ok) throw new Error(r.statu
 }).catch((e) => { console.error(e); $('load').textContent = '人物載入失敗，請重新整理。'; });
 
 // ── 狀態 ──
+let busy = false;
 const st = { t: 0, on: false, speed: 1, view: 'full', yaw: 0, pitch: 0.06, zoom: 1, mirror: true, beat: true, loop: -1, cur: null };
 let list = [];
 const wrap = (d) => { const m = d.motion, k = 60 / m.bpm; return { id: d.id, name: d.name, beatLen: k, dur: m.total * k, pose: (t) => m.pose(t / k, rig),
@@ -118,18 +119,18 @@ function setLoop(i) { st.loop = i; if (i >= 0) { const s = st.cur.sections[i]; i
 
 // ── 介面 ──
 const press = (box, k, v) => box.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[k] === String(v))));
-let shown = -1, shownC = -1;
+let shown = -1, shownC = -2;
 function ui() {
   press($('views'), 'v', st.view); press($('speeds'), 's', st.speed); press($('dances'), 'id', st.cur?.id);
   const y = Math.round((((st.yaw * 180) / Math.PI) % 360 + 360) % 360); press($('angles'), 'a', y);
-  $('mirror').setAttribute('aria-pressed', st.mirror); $('beat').setAttribute('aria-pressed', st.beat); $('beat').textContent = st.cur?.beatLen ? '節拍聲' : '影片聲音';
+  $('mirror').setAttribute('aria-pressed', st.mirror); $('beat').setAttribute('aria-pressed', st.beat); $('beat').textContent = st.cur?.beatLen ? '節拍聲' : '聲音';
   $('mhint').textContent = st.mirror ? '鏡像開著：像照鏡子，螢幕上橘色那邊動，你就動右手右腳。' : '鏡像關著：人物用自己的左右跳，適合從背面跟。';
   $('pip').hidden = st.view === 'full'; $('loop').setAttribute('aria-pressed', st.loop >= 0); $('loop').textContent = st.loop >= 0 ? '停止重複' : '重複這一段';
   $('blocks').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.i === st.loop)));
 }
 function pick(c) {
   if (st.on) setOn(false);
-  st.cur = c; st.loop = -1; shown = shownC = -1; foc.on = fbody.on = false;
+  st.cur = c; st.loop = -1; shown = -1; shownC = -2; foc.on = fbody.on = false;
   vid.hidden = !c.url; if (c.url) { vid.src = c.url; vid.muted = !st.beat; vid.style.transform = c.raw.mirrored === st.mirror ? '' : 'scaleX(-1)'; } else vid.removeAttribute('src');
   const bx = $('blocks'); bx.textContent = '';
   c.sections.forEach((s, i) => { if (!s.tag) return; const b = document.createElement('button'), f = document.createElement('i'), n = document.createElement('span'); b.type = 'button'; b.dataset.i = i; n.textContent = s.tag; b.setAttribute('aria-label', `第 ${s.tag} 段 ${s.name}`); b.append(f, n); b.onclick = () => setLoop(st.loop === i ? -1 : i); bx.append(b); });
@@ -144,13 +145,15 @@ function tabs() {
 function hud(t) {
   const c = st.cur, i = secAt(t), s = c.sections[i];
   if (i !== shown) {
-    shown = i; shownC = -1; $('sname').textContent = s.tag && c.beatLen ? `${s.tag}. ${s.name}` : s.name; $('stip').textContent = s.tip;
+    shown = i; shownC = -2; $('sname').textContent = s.tag && c.beatLen ? `${s.tag}. ${s.name}` : s.name; $('stip').textContent = s.tip;
     const ol = $('cues'); ol.textContent = '';
     s.cues.forEach((q, j) => { const li = document.createElement('li'), b = document.createElement('button'), n = document.createElement('b'), x = document.createElement('span'); b.type = 'button'; n.textContent = s.cues.length === 4 ? j + 5 : j + 1; x.textContent = q; b.append(n, x); b.onclick = () => { setOn(false); jump(s.t0 + j * c.beatLen); }; li.append(b); ol.append(li); });
     if (c.raw) { const li = document.createElement('li'), li2 = document.createElement('li'), a = document.createElement('button'), d = document.createElement('button'); a.type = d.type = 'button'; a.textContent = '下載動作檔'; d.textContent = '刪掉這支';
       a.onclick = () => { const u = URL.createObjectURL(new Blob([toFile(c.raw)], { type: 'application/json' })), l = document.createElement('a'); l.href = u; l.download = `${c.name}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
       d.onclick = async () => { if (d.dataset.ok) { await store.del(c.id).catch(() => {}); list = list.filter((e) => e !== c); tabs(); pick(list[0]); } else { d.dataset.ok = 1; d.textContent = '再按一次就刪掉'; } };
-      li.append(a); li2.append(d); ol.append(li, li2); }
+      const li3 = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = '正面背面相反，翻過來';
+      b.onclick = () => { for (let i = 0; i < c.raw.n; i++) turnFrame(c.raw.data, i * K); store.put(c.raw).catch(() => {}); };
+      li.append(a); li2.append(d); li3.append(b); ol.append(li3, li, li2); }
   }
   let k = -1; if (c.beatLen) { k = Math.min(s.cues.length - 1, Math.max(0, Math.floor((t - s.t0) / c.beatLen + 0.3))); }
   if (k !== shownC) { shownC = k; $('num').textContent = k < 0 ? '' : s.cues.length === 4 ? k + 5 : k + 1; $('cue').textContent = k < 0 ? '' : s.cues[k]; if (k >= 0) $('cues').querySelectorAll('button').forEach((b, j) => (j === k ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'))); }
@@ -162,7 +165,7 @@ function hud(t) {
 let last = performance.now(), W = 0, H = 0, slow = 0, ratio = Math.min(2, devicePixelRatio);
 function frame(now) {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.1, (now - last) / 1000); last = now; const c = st.cur; if (!c) return;
+  const dt = Math.min(0.1, (now - last) / 1000); last = now; const c = st.cur; if (!c || busy) return;
   // 裝置跑不動就降解析度，動作要順比較重要
   slow = dt > 0.026 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); gl.setPixelRatio(ratio); W = 0; slow = 0; }
   if (st.on) {
@@ -210,7 +213,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && st.
   cv.addEventListener('wheel', (e) => { e.preventDefault(); st.zoom = Math.max(0.6, Math.min(3, st.zoom * Math.exp(-e.deltaY * 0.001))); }, { passive: false }); }
 
 // ── 影片轉 3D ──
-let src = null, stopIt = false, busy = false; const pvv = document.createElement('video'); pvv.playsInline = pvv.muted = true; pvv.preload = 'auto'; $('pv').prepend(pvv);
+let src = null, stopIt = false; const pvv = document.createElement('video'); pvv.playsInline = pvv.muted = true; pvv.preload = 'auto'; $('pv').prepend(pvv);
 const page = (n) => { for (const i of [1, 2, 3]) $('s' + i).hidden = i !== n; };
 function openDlg() { if (st.on) setOn(false); $('err').textContent = ''; $('file').value = ''; page(1); $('dlg').showModal(); }
 const kind = (k) => { press($('kind'), 'k', k); $('crop').value = k === 'mimi' ? 30 : 0; $('mir').checked = k === 'mimi'; labels(); };
