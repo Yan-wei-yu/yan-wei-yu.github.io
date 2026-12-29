@@ -151,7 +151,7 @@ function hud(t) {
     if (c.raw) { const li = document.createElement('li'), li2 = document.createElement('li'), a = document.createElement('button'), d = document.createElement('button'); a.type = d.type = 'button'; a.textContent = '下載動作檔'; d.textContent = '刪掉這支';
       a.onclick = () => { const u = URL.createObjectURL(new Blob([toFile(c.raw)], { type: 'application/json' })), l = document.createElement('a'); l.href = u; l.download = `${c.name}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
       d.onclick = async () => { if (d.dataset.ok) { await store.del(c.id).catch(() => {}); list = list.filter((e) => e !== c); tabs(); pick(list[0]); } else { d.dataset.ok = 1; d.textContent = '再按一次就刪掉'; } };
-      const li3 = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = '正面背面相反，翻過來';
+      const li3 = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = '前後翻面';
       b.onclick = () => { for (let i = 0; i < c.raw.n; i++) turnFrame(c.raw.data, i * K); store.put(c.raw).catch(() => {}); };
       li.append(a); li2.append(d); li3.append(b); ol.append(li3, li, li2); }
   }

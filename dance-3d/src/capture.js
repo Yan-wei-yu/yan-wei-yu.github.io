@@ -34,9 +34,9 @@ export async function capture(video, { start, len, crop, mirrored }, note, stop)
   const L = await landmarker(note);
   const n = Math.max(2, Math.floor(len * FPS)), F = new Float32Array(n * K).fill(NaN);
   const W = video.videoWidth, H = video.videoHeight, top = Math.round(H * crop), h = H - top;
-  const s = Math.min(1, 960 / Math.max(W, h)), cv = document.createElement('canvas');
+  const s = Math.min(1, 720 / Math.max(W, h)), cv = document.createElement('canvas');
   cv.width = Math.round(W * s); cv.height = Math.round(h * s);
-  const cx = cv.getContext('2d', { willReadFrequently: true });
+  const cx = cv.getContext('2d');
   const scale = [], got = []; // got：每次抓到的 {t, 一格資料}
   const grab = (t) => {
     cx.drawImage(video, 0, top, W, h, 0, 0, cv.width, cv.height);
@@ -51,7 +51,7 @@ export async function capture(video, { start, len, crop, mirrored }, note, stop)
     const me = Math.hypot(w[11].x + w[12].x - w[23].x - w[24].x, w[11].y + w[12].y - w[23].y - w[24].y) / 2;
     if (px > 4) scale.push(me / px);
     f[RX] = ((im[23].x + im[24].x) / 2 - 0.5) * cv.width * m;
-    got.push({ t, f });
+    got.push({ t, f, iw: (Math.abs(im[11].x - im[12].x) * cv.width) / Math.max(4, px) });
   };
   const end = Math.min(start + len, video.duration), tell = (t) => { const p = Math.min(1, (t - start) / (end - start)); note(`抓動作 ${Math.round(p * 100)}%`, p); };
   await seek(video, start);
@@ -78,19 +78,19 @@ export async function capture(video, { start, len, crop, mirrored }, note, stop)
     await new Promise((r) => setTimeout(r));
   }
   // 對齊成固定每秒 20 格
-  let seen = 0, g = 0; got.sort((a, b) => a.t - b.t);
+  let seen = 0, g = 0; const iw = new Float32Array(n).fill(NaN); got.sort((a, b) => a.t - b.t);
   for (let i = 0; i < n && got.length; i++) {
     const t = start + i / FPS; while (g + 1 < got.length && got[g + 1].t <= t) g++;
     const a = got[g], b = got[Math.min(g + 1, got.length - 1)], u = b.t > a.t ? Math.max(0, Math.min(1, (t - a.t) / (b.t - a.t))) : 0;
     if (Math.min(Math.abs(a.t - t), Math.abs(b.t - t)) > 0.25) continue;
-    seen++; for (let q = 0; q < K; q++) { const x = a.f[q], y = b.f[q]; F[i * K + q] = x !== x ? y : y !== y ? x : Math.abs(x - y) > 0.5 && q < 99 ? (u < 0.5 ? x : y) : x + (y - x) * u; }
+    seen++; iw[i] = a.iw + (b.iw - a.iw) * u; for (let q = 0; q < K; q++) { const x = a.f[q], y = b.f[q]; F[i * K + q] = x !== x ? y : y !== y ? x : Math.abs(x - y) > 0.5 && q < 99 ? (u < 0.5 ? x : y) : x + (y - x) * u; }
   }
   if (seen < n * 0.3) throw new Error('大部分畫面抓不到人。換一段全身入鏡的，或調整上面切掉多少');
   scale.sort((a, b) => a - b); const mp = scale[scale.length >> 1] || 0;
   const xs = []; for (let i = 0; i < n; i++) if (F[i * K + RX] === F[i * K + RX]) xs.push(F[i * K + RX]);
   xs.sort((a, b) => a - b); const mid = xs[xs.length >> 1];
   for (let i = 0; i < n; i++) F[i * K + RX] = (F[i * K + RX] - mid) * mp;
-  unflip(F, n);
+  unflip(F, n, iw);
   return { fps: FPS, n, data: pack(clean(F, n)) };
 }
 
@@ -101,14 +101,17 @@ export function turnFrame(F, o) {
   for (let c = 0; c < 63; c++) { const t = F[o + LH + c]; F[o + LH + c] = F[o + RH + c]; F[o + RH + c] = t; }
   const t = F[o + HL]; F[o + HL] = F[o + HR]; F[o + HR] = t;
 }
-export function unflip(F, n) {
+// iw：畫面上看到的肩寬，比模型猜的 3D 肩寬可靠
+export function unflip(F, n, iw) {
   const w = []; for (let i = 0; i < n; i++) { const o = i * K; w.push((F[o + 33] - F[o + 36] + (F[o + 69] - F[o + 72]) * 1.4) / 2); }
   const wide = w.filter((v) => v === v).map(Math.abs).sort((a, b) => a - b), med = wide[Math.floor(wide.length * 0.6)] || 0;
+  const vis = iw ? Array.from(iw) : w.map(Math.abs), vs = vis.filter((v) => v === v).sort((a, b) => a - b), vm = vs[Math.floor(vs.length * 0.6)] || 0;
   let face = 1, prev = 0, flips = 0; const R = Math.round(FPS * 0.3);
   for (let i = 0; i < n; i++) {
-    if (w[i] !== w[i] || Math.abs(w[i]) < med * 0.3) continue;
+    if (w[i] !== w[i]) continue;
+    if (Math.abs(w[i]) < med * 0.4) { if (iw && vis[i] > vm * 0.6) F.fill(NaN, i * K, i * K + 99); continue; } // 正在翻錯的過渡格，丟掉
     const s = Math.sign(w[i]);
-    if (prev && s !== prev) { let thin = 0; for (let j = Math.max(0, i - R); j <= Math.min(n - 1, i + R); j++) if (Math.abs(w[j]) < med * 0.4) thin++; if (thin >= 2) face = -face; }
+    if (prev && s !== prev) { let thin = 0; for (let j = Math.max(0, i - R); j <= Math.min(n - 1, i + R); j++) if (vis[j] < vm * 0.42) thin++; if (thin >= 2) face = -face; }
     prev = s; if (s !== face) { turnFrame(F, i * K); flips++; }
   }
   return flips;
