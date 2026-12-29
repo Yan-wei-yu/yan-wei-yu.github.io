@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>慢慢跳：3D 舞蹈練習</title>
+<meta name="description" content="用 3D 人物學跳舞：放慢、放大手和腳、一個八拍一個八拍練。">
+<meta name="theme-color" content="#2b3bb8">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%232b3bb8'/%3E%3Ccircle cx='11' cy='16' r='5' fill='%2338d9a9'/%3E%3Ccircle cx='21' cy='16' r='5' fill='%23ff7a45'/%3E%3C/svg%3E">
+<link rel="preload" href="body.bin" as="fetch" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <h1>慢慢跳</h1>
+    <nav id="dances" class="dances" aria-label="選一支舞"></nav>
+  </header>
+
+  <section class="stage" id="stage" aria-label="3D 舞台">
+    <canvas id="cv" aria-label="3D 舞者，左右拖曳可以轉角度"></canvas>
+    <div class="count" aria-hidden="true"><b id="num">5</b><span id="cue"></span></div>
+    <button class="pip" id="pip" type="button" hidden><span>全身</span></button>
+    <video id="vid" playsinline hidden></video>
+    <p class="legend"><i class="r"></i>右手右腳<i class="l"></i>左手左腳</p>
+    <p class="load" id="load" role="status">載入人物</p>
+  </section>
+
+  <section class="panel">
+    <div class="row views" role="group" aria-label="放大哪裡" id="views">
+      <button type="button" data-v="full">全身</button><button type="button" data-v="R">右手</button><button type="button" data-v="L">左手</button><button type="button" data-v="hands">雙手</button><button type="button" data-v="feet">雙腳</button>
+    </div>
+
+    <div class="transport">
+      <button type="button" class="step" id="prev" aria-label="退一拍">退一拍</button>
+      <button type="button" class="play" id="play" aria-label="播放"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="pi" d="M7 4.5v15l12.5-7.5z"/></svg></button>
+      <button type="button" class="step" id="next" aria-label="進一拍">進一拍</button>
+    </div>
+    <div class="row speeds" role="group" aria-label="速度" id="speeds">
+      <button type="button" data-s="0.25">0.25×</button><button type="button" data-s="0.5">0.5×</button><button type="button" data-s="0.75">0.75×</button><button type="button" data-s="1">原速</button>
+    </div>
+
+    <div class="line"><div class="blocks" id="blocks" role="group" aria-label="選一段重複練"></div><input id="seek" type="range" min="0" max="1000" value="0" aria-label="時間軸"></div>
+    <div class="loopbar"><button type="button" id="loop" aria-pressed="false">重複這一段</button><button type="button" id="all">從頭跳完</button></div>
+
+    <article class="now">
+      <h2 id="sname"></h2>
+      <p id="stip"></p>
+      <ol id="cues"></ol>
+    </article>
+
+    <div class="opts">
+      <div class="row" role="group" aria-label="站的方向" id="angles"><button type="button" data-a="0">正面</button><button type="button" data-a="90">側面</button><button type="button" data-a="180">背面</button></div>
+      <button type="button" class="tog" id="mirror" aria-pressed="true">鏡像</button>
+      <button type="button" class="tog" id="beat" aria-pressed="true">節拍聲</button>
+    </div>
+    <p class="hint" id="mhint"></p>
+  </section>
+</div>
+
+<dialog id="dlg" aria-labelledby="dt">
+  <form method="dialog"><button class="x" aria-label="關閉">關閉</button></form>
+  <h2 id="dt">把影片變成 3D</h2>
+  <p class="sub">選一段只有一個人、全身入鏡的影片。影片只在你的裝置裡處理，不會上傳。</p>
+  <div id="s1">
+    <label class="file"><input type="file" id="file" accept="video/*,.json,application/json">選影片，或匯入動作檔</label>
+  </div>
+  <div id="s2" hidden>
+    <div class="pv" id="pv"><div class="cut" id="cut"><span>這塊不看</span></div></div>
+    <label>舞名<input type="text" id="nm" maxlength="24"></label>
+    <div class="row" role="group" aria-label="影片類型" id="kind"><button type="button" data-k="plain">一般影片</button><button type="button" data-k="mimi">上面有原版畫面的鏡像教學</button></div>
+    <label>上面切掉 <output id="cropo"></output><input type="range" id="crop" min="0" max="60" value="0"></label>
+    <label class="ck"><input type="checkbox" id="mir">影片已經是鏡像</label>
+    <label>從第幾秒開始 <output id="sto"></output><input type="range" id="st" min="0" max="0" step="0.5" value="0"></label>
+    <label>抓多長 <output id="lno"></output><input type="range" id="ln" min="5" max="60" step="1" value="45"></label>
+    <button type="button" class="go" id="go">開始轉成 3D</button>
+  </div>
+  <div id="s3" hidden><progress id="pg" max="1"></progress><p id="pn" role="status"></p><button type="button" id="cancel">取消</button></div>
+  <p class="err" id="err" role="alert"></p>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

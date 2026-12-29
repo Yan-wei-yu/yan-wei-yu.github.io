@@ -1,0 +1,144 @@
+// 影片轉 3D：在使用者自己的瀏覽器裡用 MediaPipe 抓骨架，影片不會上傳到任何地方。
+import { Vector3, Quaternion } from 'three';
+import { align, SIDES, sgn } from './rig.js';
+
+const VER = '1.5.0';
+const LIB = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task';
+export const FPS = 20;
+// 每格：身體 33 點、左手 21 點、右手 21 點（xyz），再加左右位移、左手有無、右手有無
+export const K = (33 + 42) * 3 + 3;
+const LH = 99, RH = 162, RX = 225, HL = 226, HR = 227;
+
+let lm = null;
+async function landmarker(note) {
+  if (lm) return lm;
+  note('下載辨識模型（約 25 MB，第一次才需要）');
+  const { FilesetResolver, HolisticLandmarker } = await import(/* @vite-ignore */ `${LIB}/vision_bundle.mjs`);
+  const fs = await FilesetResolver.forVisionTasks(`${LIB}/wasm`);
+  const opt = (delegate) => ({ baseOptions: { modelAssetPath: MODEL, delegate }, runningMode: 'VIDEO', minPoseDetectionConfidence: 0.5, minHandLandmarksConfidence: 0.4 });
+  try { lm = await HolisticLandmarker.createFromOptions(fs, opt('GPU')); }
+  catch { lm = await HolisticLandmarker.createFromOptions(fs, opt('CPU')); }
+  return lm;
+}
+const seek = (v, t) => new Promise((ok, no) => {
+  const to = setTimeout(() => { v.removeEventListener('seeked', on); no(new Error('影片讀不到這個時間點')); }, 8000);
+  const on = () => { clearTimeout(to); ok(); };
+  v.addEventListener('seeked', on, { once: true }); v.currentTime = t;
+});
+const SW = [0, 4, 5, 6, 1, 2, 3, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17, 20, 19, 22, 21, 24, 23, 26, 25, 28, 27, 30, 29, 32, 31];
+let clock = 1;
+
+// crop：上緣切掉的比例；mirrored：影片是鏡像的
+export async function capture(video, { start, len, crop, mirrored }, note, stop) {
+  const L = await landmarker(note);
+  const n = Math.max(2, Math.floor(len * FPS)), F = new Float32Array(n * K).fill(NaN);
+  const W = video.videoWidth, H = video.videoHeight, top = Math.round(H * crop), h = H - top;
+  const s = Math.min(1, 960 / Math.max(W, h)), cv = document.createElement('canvas');
+  cv.width = Math.round(W * s); cv.height = Math.round(h * s);
+  const cx = cv.getContext('2d', { willReadFrequently: true });
+  const scale = []; let seen = 0;
+  for (let i = 0; i < n; i++) {
+    if (stop()) return null;
+    await seek(video, Math.min(start + i / FPS, video.duration - 0.03));
+    cx.drawImage(video, 0, top, W, h, 0, 0, cv.width, cv.height);
+    clock += Math.round(1000 / FPS);
+    const r = L.detectForVideo(cv, clock);
+    const w = r.poseWorldLandmarks?.[0], im = r.poseLandmarks?.[0];
+    if (w && im) {
+      seen++;
+      const m = mirrored ? -1 : 1, o = i * K;
+      for (let j = 0; j < 33; j++) { const q = w[mirrored ? SW[j] : j]; F[o + j * 3] = q.x * m; F[o + j * 3 + 1] = -q.y; F[o + j * 3 + 2] = -q.z; }
+      const hands = [r.leftHandWorldLandmarks?.[0], r.rightHandWorldLandmarks?.[0]]; if (mirrored) hands.reverse();
+      hands.forEach((hd, a) => { const b = o + (a ? RH : LH); F[o + (a ? HR : HL)] = hd?.length ? 1 : 0; if (hd?.length) for (let j = 0; j < 21; j++) { F[b + j * 3] = hd[j].x * m; F[b + j * 3 + 1] = -hd[j].y; F[b + j * 3 + 2] = -hd[j].z; } });
+      const px = Math.hypot((im[11].x + im[12].x - im[23].x - im[24].x) * cv.width, (im[11].y + im[12].y - im[23].y - im[24].y) * cv.height) / 2;
+      const me = Math.hypot(w[11].x + w[12].x - w[23].x - w[24].x, w[11].y + w[12].y - w[23].y - w[24].y) / 2;
+      if (px > 4) scale.push(me / px);
+      F[o + RX] = ((im[23].x + im[24].x) / 2 - 0.5) * cv.width * m;
+    }
+    if (i % 4 === 0) note(`抓動作 ${Math.round((i / n) * 100)}%`, i / n);
+    if (i % 2 === 0) await new Promise((r2) => setTimeout(r2));
+  }
+  if (seen < n * 0.3) throw new Error('大部分畫面抓不到人。換一段全身入鏡的，或調整上面切掉多少');
+  scale.sort((a, b) => a - b); const mp = scale[scale.length >> 1] || 0;
+  const xs = []; for (let i = 0; i < n; i++) if (F[i * K + RX] === F[i * K + RX]) xs.push(F[i * K + RX]);
+  xs.sort((a, b) => a - b); const mid = xs[xs.length >> 1];
+  for (let i = 0; i < n; i++) F[i * K + RX] = (F[i * K + RX] - mid) * mp;
+  return { fps: FPS, n, data: pack(clean(F, n)) };
+}
+
+// 補洞、平滑
+export function clean(F, n) {
+  for (let c = 0; c < K; c++) {
+    if (c >= HL) { for (let i = 0; i < n; i++) if (!(F[i * K + c] >= 0)) F[i * K + c] = 0; continue; }
+    let last = -1;
+    for (let i = 0; i < n; i++) if (F[i * K + c] === F[i * K + c]) {
+      const v = F[i * K + c], u = last < 0 ? v : F[last * K + c];
+      for (let j = last + 1; j < i; j++) F[j * K + c] = last < 0 ? v : u + ((v - u) * (j - last)) / (i - last);
+      last = i;
+    }
+    for (let j = last + 1; j < n; j++) F[j * K + c] = last < 0 ? 0 : F[last * K + c];
+  }
+  const G = new Float32Array(F.length), w = [0.38, 0.24, 0.07];
+  for (let i = 0; i < n; i++) for (let c = 0; c < K; c++) { let s = 0, t = 0; const r = c >= HL ? 4 : 2; for (let d = -r; d <= r; d++) { const j = Math.min(n - 1, Math.max(0, i + d)), q = c >= HL ? 1 : w[Math.abs(d)]; s += F[j * K + c] * q; t += q; } G[i * K + c] = s / t; }
+  return G;
+}
+export const pack = (F) => Int16Array.from(F, (v) => Math.max(-32000, Math.min(32000, Math.round(v * 8000))));
+
+const XX = new Vector3(1, 0, 0), YY = new Vector3(0, 1, 0), FZ = new Vector3(0, 0, 1);
+const PITCH = new Quaternion().setFromAxisAngle(XX, -0.28);
+const ang = (a, b) => (a.angleTo(b) * 180) / Math.PI;
+// 把一格骨架點套到人物上
+export function solve(rig, g) {
+  const P = (i) => new Vector3(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]), mid = (a, b) => P(a).add(P(b)).multiplyScalar(0.5);
+  const up = mid(11, 12).sub(mid(23, 24)), q = () => new Quaternion();
+  const hipQ = align(YY, XX, up, P(23).sub(P(24)), q()), chQ = align(YY, XX, up, P(11).sub(P(12)), q());
+  const face = P(0).sub(mid(7, 8)), hdQ = align(XX, FZ, P(7).sub(P(8)), face, q()).multiply(PITCH);
+  rig.body(new Vector3(g[RX], 0.92, 0), hipQ, chQ, hdQ);
+  const fwd = FZ.clone().applyQuaternion(chQ), hf = FZ.clone().applyQuaternion(hipQ);
+  for (const s of SIDES) {
+    const a = s === 'L' ? 0 : 1, k = sgn(s);
+    const u = P(13 + a).sub(P(11 + a)).normalize(), f = P(15 + a).sub(P(13 + a)).normalize();
+    rig.clav(s, Math.max(-0.05, u.clone().applyQuaternion(chQ.clone().invert()).y) * 0.4, 0.05);
+    const bend = f.clone().addScaledVector(u, -f.dot(u)).addScaledVector(fwd, 0.12).add(new Vector3(0, 0.05, 0));
+    const have = g[HL + a]; let fd, pn, curl = [0.2, 0.16, 0.2, 0.26, 0.3, 0.2];
+    const side = (x, y) => (k > 0 ? x.clone().cross(y) : y.clone().cross(x)).normalize();
+    const pf = P(17 + a).add(P(19 + a)).multiplyScalar(0.5).sub(P(15 + a)).normalize();
+    fd = pf; pn = side(pf, P(19 + a).sub(P(17 + a)));
+    if (have > 0.2) {
+      const b = (a ? RH : LH) / 3, h = (i) => P(b + i), d = (i, j) => h(j).sub(h(i));
+      const hf2 = d(0, 9).normalize(), w = Math.min(1, (have - 0.2) * 2);
+      const pn2 = side(hf2, d(17, 5)); fd = pf.clone().lerp(hf2, w).normalize(); pn = pn.lerp(pn2, w).normalize();
+      const c = [Math.min(1, Math.max(0, (ang(d(1, 2), d(2, 3)) + ang(d(2, 3), d(3, 4)) - 15) / 85))];
+      for (const m of [5, 9, 13, 17]) { const v0 = d(0, m), v1 = d(m, m + 1), v2 = d(m + 1, m + 2), v3 = d(m + 2, m + 3); c.push(Math.min(1, Math.max(0, (ang(v0, v1) + ang(v1, v2) + ang(v2, v3) - 14) / 225))); }
+      c.push(0.45 + (Math.min(45, ang(d(5, 6), d(17, 18))) - 20) / 28);
+      curl = curl.map((v, i) => v + (c[i] - v) * w);
+    }
+    // 手腕最多彎 80 度
+    const over = fd.angleTo(f); if (over > 1.4) fd = fd.lerp(f, 1 - 1.4 / over).normalize();
+    rig.arm(s, u, f, bend.normalize(), fd, pn); rig.fingers(s, curl);
+    const tu = P(25 + a).sub(P(23 + a)).normalize(), tl = P(27 + a).sub(P(25 + a)).normalize();
+    const kb = tl.clone().addScaledVector(tu, -tl.dot(tu)).addScaledVector(hf, -0.15).normalize();
+    const ft = align(FZ, YY, P(31 + a).sub(P(29 + a)), tl.clone().negate().addScaledVector(YY, 0.6), q());
+    rig.leg(s, tu, tl, kb, ft, ft);
+  }
+  let lo = 9; const v = new Vector3();
+  for (const s of SIDES) for (const [y, z] of [[-0.082, -0.06], [-0.08, 0.17]]) lo = Math.min(lo, v.set(0, y, z).applyQuaternion(rig.q['foot' + s]).y + rig.p['foot' + s].y);
+  for (const n in rig.p) rig.p[n].y -= lo;
+  rig.finish();
+}
+export class Captured {
+  constructor(o) { this.o = o; this.dur = (o.n - 1) / o.fps; this.g = new Float32Array(K); }
+  pose(t, rig) {
+    const { n, fps, data } = this.o, x = Math.max(0, Math.min(n - 1.001, t * fps)), i = Math.floor(x), u = x - i;
+    for (let c = 0; c < K; c++) this.g[c] = (data[i * K + c] * (1 - u) + data[(i + 1) * K + c] * u) / 8000;
+    solve(rig, this.g);
+  }
+}
+
+// 存在這台裝置的瀏覽器裡
+const db = () => new Promise((ok, no) => { const r = indexedDB.open('slow-dance', 1); r.onupgradeneeded = () => r.result.createObjectStore('d', { keyPath: 'id' }); r.onsuccess = () => ok(r.result); r.onerror = () => no(r.error); });
+const tx = async (mode, f) => { const d = await db(); return new Promise((ok, no) => { const t = d.transaction('d', mode), r = f(t.objectStore('d')); t.oncomplete = () => { d.close(); ok(r.result); }; t.onerror = t.onabort = () => { d.close(); no(t.error); }; }); };
+export const store = { all: () => tx('readonly', (s) => s.getAll()), put: (o) => tx('readwrite', (s) => s.put(o)), del: (id) => tx('readwrite', (s) => s.delete(id)) };
+export function toFile(o) { let b = ''; const u = new Uint8Array(o.data.buffer, o.data.byteOffset, o.data.byteLength); for (let i = 0; i < u.length; i += 8192) b += String.fromCharCode(...u.subarray(i, i + 8192)); return JSON.stringify({ kind: 'slow-dance', v: 1, name: o.name, fps: o.fps, n: o.n, data: btoa(b) }); }
+export function fromFile(txt) { const j = JSON.parse(txt); const n = j.n | 0; if (j.kind !== 'slow-dance' || !(n > 1) || !(j.fps > 0)) throw new Error('這不是慢慢跳的動作檔'); const u = Uint8Array.from(atob(j.data), (c) => c.charCodeAt(0)); if (u.length !== n * K * 2) throw new Error('動作檔不完整'); return { name: String(j.name || '匯入的舞').slice(0, 40), fps: +j.fps, n, data: new Int16Array(u.buffer) }; }
