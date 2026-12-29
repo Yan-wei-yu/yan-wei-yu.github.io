@@ -8,8 +8,10 @@ const $ = (i) => document.getElementById(i);
 const COL = { R: 0xff7a45, L: 0x38d9a9, skin: 0xf3e7da, hair: 0x231d3d, suit: 0x171c4f, stage: 0x2b3bb8 };
 
 // ── 舞台 ──
-const cv = $('cv'), gl = new T.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' });
-gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFSoftShadowMap; gl.setPixelRatio(Math.min(2, devicePixelRatio));
+const cv = $('cv'); let gl;
+try { gl = new T.WebGLRenderer({ canvas: cv, antialias: true }); }
+catch (e) { $('load').textContent = '這個瀏覽器沒有開 3D 繪圖（WebGL），換 Chrome 或 Safari 再開一次。'; throw e; }
+gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setPixelRatio(Math.min(2, devicePixelRatio));
 const scene = new T.Scene(); scene.background = new T.Color(COL.stage); scene.fog = new T.Fog(COL.stage, 7, 15);
 scene.add(new T.HemisphereLight(0xffffff, 0x6a76e0, 1.9));
 const sun = new T.DirectionalLight(0xfff1e2, 2.5); sun.position.set(1.6, 4.2, 3.2); sun.castShadow = true;
