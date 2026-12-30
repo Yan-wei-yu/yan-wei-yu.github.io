@@ -65,12 +65,17 @@
   <h2 id="dt">把影片變成 3D</h2>
   <p class="sub">選只有一個人、全身入鏡的影片。都在你的裝置裡處理，不會上傳。</p>
   <div id="s1">
-    <div class="yt"><label for="url">貼 YouTube 網址，邊播邊抓動作</label>
-      <div class="urlrow"><input type="url" id="url" placeholder="https://youtube.com/shorts/…" autocomplete="off"><button type="button" id="ytgo">用這支</button></div>
+    <div class="yt"><label for="url">貼 YouTube 或 IG 網址，邊播邊抓動作</label>
+      <div class="urlrow"><input type="url" id="url" placeholder="https://www.instagram.com/reel/…" autocomplete="off"><button type="button" id="ytgo">用這支</button></div>
       <div class="picks" id="picks"></div>
       <p class="note" id="ytnote"></p></div>
     <label class="file"><input type="file" id="file" accept="video/*,.json,application/json">用手邊的影片，或匯入動作檔</label>
   </div>
+  <div id="s4" hidden>
+    <ol class="how"><li><a id="igopen" target="_blank" rel="noopener">打開這支 IG</a>，關掉登入提示，確定影片在播，再回到這裡。</li><li>按「開始錄」，選那個 Instagram 分頁，再按「分享」。畫面會自己跳過去。</li><li>讓影片從頭到尾播完一次，再切回這個分頁就好了。</li></ol>
+    <button type="button" class="go" id="rec">開始錄</button>
+    <p class="note" id="recn" role="status">只在你的電腦上看，不會上傳。聲音不錄，抓完動作影片就丟掉。</p>
+    <button type="button" id="recx">取消</button></div>
   <div class="pv" id="pv" hidden><div class="tube" id="tube" hidden></div><div class="cut" id="cut"><span>這塊不看</span></div></div>
   <div id="s2" hidden>
     <label>舞名<input type="text" id="nm" maxlength="24"></label>
