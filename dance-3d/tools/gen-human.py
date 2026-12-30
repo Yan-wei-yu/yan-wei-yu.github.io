@@ -144,11 +144,11 @@ sh=np.array(sorted({a for v in shirtF for a in v})); n_=SN[sh]/(np.linalg.norm(S
 bv=np.array(sorted({a for f in bodyF if mats[f[2]]=='body' for a in f[0]}))
 for a in bv:
     if not JA['hips'][1]-1<V[a,1]<JA['neck'][1]+1.2: continue
-    q=SP[sh]-V[a]; i=np.argmin((q**2).sum(1)); up=q[i]@n_[i]; lat=np.linalg.norm(q[i]-up*n_[i]); cov[a]=up>0 and lat<.16 and up<1
+    q=SP[sh]-V[a]; i=np.argmin((q**2).sum(1)); up=q[i]@n_[i]; lat=np.linalg.norm(q[i]-up*n_[i]); cov[a]=up>0 and lat<.35 and up<1.5
 nbr={}
 for f in bodyF:
     for a in f[0]: nbr.setdefault(a,set()).update(f[0])
-cov=np.array([cov[a] and all(cov[b] or hd[b] for b in nbr.get(a,())) for a in range(len(V))]); wr=np.minimum(np.linalg.norm(V-JA['handL'],axis=1),np.linalg.norm(V-JA['handR'],axis=1))>1.2
+wr=np.minimum(np.linalg.norm(V-JA['handL'],axis=1),np.linalg.norm(V-JA['handR'],axis=1))>1.2
 print('cov',(cov&wr&~hd).sum()); hd|=cov&wr
 emit('skin',V,[f for f in bodyF if mats[f[2]]=='body'],J,keep=lambda v,m:not all(hd[a] for a in v))
 json.dump([[suv[a].tolist() for a in t] for v,t,_ in SF if RG[tuple(v)]=='pants'],open(OUT+'/pants.json','w'))
