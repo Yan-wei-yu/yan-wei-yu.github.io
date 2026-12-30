@@ -5,6 +5,7 @@ const load = () => (api ||= new Promise((ok, no) => {
   const s = document.createElement('script'); s.src = 'https://www.youtube.com/iframe_api'; s.onerror = () => { api = null; no(new Error('連不上 YouTube，檢查網路再試')); }; document.head.append(s);
 }));
 export const ytId = (u) => { const m = String(u).trim().match(/(?:youtu\.be\/|\/shorts\/|\/embed\/|\/live\/|[?&]v=)([\w-]{11})(?![\w-])/) || String(u).trim().match(/^([\w-]{11})$/); return m ? m[1] : null; };
+export const igId = (u) => { const m = String(u).trim().match(/instagram\.com\/(?:[\w.]+\/)?(?:reels?|p|tv)\/([\w-]{5,})/); return m ? m[1] : null; };
 const WHY = { 2: '這個網址打不開', 5: '播放器出錯，重新整理再試', 100: '影片被移除或設成私人', 101: '這支影片不准放在別的網頁播，換一支', 150: '這支影片不准放在別的網頁播，換一支', 153: '這支影片不准放在別的網頁播，換一支' };
 export async function player(box, id, start = 0) {
   const YT = await load(), el = document.createElement('div'); box.append(el);

@@ -2,8 +2,8 @@ import * as T from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { BIND, BONES, LEN, Rig, stand } from './rig.js';
 import { parseBody, SCALE } from './mesh.js';
-import { player, ytId } from './yt.js';
-import { capture, captureTab, Captured, store, toFile, fromFile, turnFrame, K } from './capture.js';
+import { player, ytId, igId } from './yt.js';
+import { capture, captureTab, recordTab, liveBox, Captured, store, toFile, fromFile, turnFrame, K } from './capture.js';
 
 const $ = (i) => document.getElementById(i);
 const COL = { R: 0xff7a45, L: 0x38d9a9, stage: 0x2b3bb8 };
@@ -223,15 +223,15 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && st.
 
 // ── 影片轉 3D ──
 let src = null, stopIt = false; const pvv = document.createElement('video'); pvv.playsInline = pvv.muted = true; pvv.preload = 'auto'; $('pv').prepend(pvv);
-const page = (n) => { for (const i of [1, 2, 3]) $('s' + i).hidden = i !== n; $('pv').hidden = n === 1; $('cut').hidden = n !== 2 || $('crop').value === '0'; $('dlg').classList.toggle('busy', n === 3); $('dlg').scrollTop = 0; };
+const page = (n) => { for (const i of [1, 2, 3, 4]) $('s' + i).hidden = i !== n; $('pv').hidden = n === 1 || n === 4; $('cut').hidden = n !== 2 || $('crop').value === '0'; $('dlg').classList.toggle('busy', n === 3); $('dlg').scrollTop = 0; };
 // 兩支都是 DanceVerse 的單人鏡像版，上面兩成是原版畫面
 const PICKS = [{ name: 'Love Options', who: 'BESTie', id: '88_ADZuYuAc', len: 50 }, { name: 'BAD', who: 'ATEEZ', id: 'SZpdIyO06nM', len: 34 }];
 const canShare = !!navigator.mediaDevices?.getDisplayMedia && !/Android|iPhone|iPad/i.test(navigator.userAgent);
 let yp = null, yid = null;
 const closeTube = () => { try { yp?.destroy(); } catch {} yp = yid = null; $('tube').textContent = ''; $('tube').hidden = true; pvv.hidden = false; $('share').hidden = true; };
-$('ytnote').textContent = canShare ? '影片留在 YouTube，這裡只記下動作。大約要影片長度的四倍時間。' : '手機的瀏覽器不能邊播邊抓。用電腦的 Chrome 開這個網頁，抓好再把動作檔傳到手機；或在手機上把影片錄下來，選下面那個。';
+$('ytnote').textContent = canShare ? '影片留在 YouTube 或 IG，這裡只記下動作。大約要影片長度的四到六倍時間。' : '手機的瀏覽器不能邊播邊抓。用電腦的 Chrome 開這個網頁，抓好再把動作檔傳到手機；或在手機上把影片錄下來，選下面那個。';
 PICKS.forEach((k) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${k.name}（${k.who}）`; b.disabled = !canShare; b.onclick = () => useYt(k.id, k); $('picks').append(b); });
-$('ytgo').disabled = !canShare; $('ytgo').onclick = () => { const i = ytId($('url').value); if (i) useYt(i, { tall: /shorts/.test($('url').value) }); else $('err').textContent = '這不是 YouTube 影片的網址。'; };
+$('ytgo').disabled = !canShare; $('ytgo').onclick = () => { const i = ytId($('url').value); if (i) return useYt(i, { tall: /shorts/.test($('url').value) }); const g = igId($('url').value); if (g) useIg(g); else $('err').textContent = '這不是 YouTube 或 IG 影片的網址。'; };
 async function useYt(id, k) {
   closeTube(); $('err').textContent = ''; pvv.hidden = true; pvv.removeAttribute('src'); $('tube').hidden = false; $('tube').classList.toggle('wide', !k.id && !k.tall); page(2); yid = id; $('go').disabled = true;
   try {
@@ -240,8 +240,31 @@ async function useYt(id, k) {
     $('nm').value = k.name || (p.getVideoData?.().title || 'YouTube').slice(0, 24); $('share').hidden = false; kind(k.id ? 'mimi' : 'plain'); if (k.id) $('crop').value = 22; labels(); $('go').disabled = false;
   } catch (x) { closeTube(); page(1); $('err').textContent = x.message; }
 }
+// IG 不能像 YouTube 那樣嵌進來控制，所以請使用者分享那個 IG 分頁，錄一輪再抓。錄的影片只放在記憶體裡
+let rec = null, box = null; const recEnd = () => { rec?.stop(); };
+function useIg(id) { closeTube(); $('err').textContent = ''; $('igopen').href = `https://www.instagram.com/reel/${id}/`; $('rec').disabled = false; $('rec').textContent = '開始錄'; page(4); }
+$('rec').onclick = async () => {
+  if (rec) return recEnd(); $('err').textContent = ''; $('rec').disabled = true;
+  try {
+    rec = await recordTab(90); $('rec').disabled = false; $('rec').textContent = '錄好了'; const b = await rec.done; rec = null; if (!$('dlg').open || $('s4').hidden) return;
+    if (!b) throw new Error('錄得太短。讓 IG 影片播完一次，再切回來'); $('rec').disabled = true; $('recn').textContent = '找影片在畫面上的位置…';
+    await loadVid(b, 'IG 的舞', true);
+  } catch (x) { rec = null; $('err').textContent = x.message; }
+  $('rec').disabled = false; $('rec').textContent = '開始錄'; $('recn').textContent = '只在你的電腦上看，不會上傳。聲音不錄，抓完動作影片就丟掉。';
+};
+$('recx').onclick = () => { page(1); recEnd(); };
+document.addEventListener('visibilitychange', () => { if (!document.hidden && rec && performance.now() - rec.t0 > 4000) recEnd(); });
+// box：影片只佔分頁的一塊，預覽和抓動作都只看那塊
+const view = (b, W, H) => { box = b; const s = pvv.style; if (!b) { s.objectViewBox = s.aspectRatio = s.height = ''; return; } const p = (v) => (v * 100).toFixed(2) + '%'; s.objectViewBox = `inset(${p(b.y / H)} ${p(1 - (b.x + b.w) / W)} ${p(1 - (b.y + b.h) / H)} ${p(b.x / W)})`; s.aspectRatio = `${b.w}/${b.h}`; s.height = 'min(52dvh,460px)'; };
+async function loadVid(f, name, find) {
+  closeTube(); view(null); if (pvv.src) URL.revokeObjectURL(pvv.src);
+  await new Promise((ok, no) => { pvv.onloadedmetadata = ok; pvv.onerror = () => no(new Error('這個影片格式打不開，換成 MP4 再試。')); pvv.src = URL.createObjectURL(f); });
+  if (!isFinite(pvv.duration)) { await new Promise((k) => { pvv.ondurationchange = () => isFinite(pvv.duration) && k(); pvv.currentTime = 1e7; }); pvv.ondurationchange = null; }
+  if (find) view(await liveBox(pvv), pvv.videoWidth, pvv.videoHeight); src = find ? null : f;
+  $('st').max = Math.max(0, Math.floor(pvv.duration - 3)); $('st').value = 0; $('ln').max = Math.max(5, Math.min(60, Math.ceil(pvv.duration))); $('ln').value = Math.min(45, Math.ceil(pvv.duration)); $('nm').value = name; kind('plain'); page(2); pvv.currentTime = 0.05;
+}
 function openDlg() { if (st.on) setOn(false); $('err').textContent = ''; $('file').value = ''; closeTube(); page(1); $('dlg').showModal(); }
-$('dlg').addEventListener('close', closeTube);
+$('dlg').addEventListener('close', () => { closeTube(); recEnd(); if (!src && pvv.src) { URL.revokeObjectURL(pvv.src); pvv.removeAttribute('src'); pvv.load(); view(null); } });
 const kind = (k) => { press($('kind'), 'k', k); $('crop').value = k === 'mimi' ? 30 : 0; $('mir').checked = k === 'mimi'; labels(); };
 function labels() { const d = yp ? yp.getDuration() || 1e4 : pvv.duration || 0; $('cropo').textContent = $('crop').value + '%'; $('cut').style.height = $('crop').value + '%'; $('cut').hidden = $('crop').value === '0';
   $('sto').textContent = (+$('st').value).toFixed(1) + ' 秒'; $('lno').textContent = Math.min(+$('ln').value, Math.max(0, d - $('st').value)).toFixed(0) + ' 秒'; }
@@ -251,18 +274,14 @@ const keep = async (o) => { let ok = true; try { await store.put(o); } catch { o
 $('file').onchange = async (e) => {
   const f = e.target.files[0]; if (!f) return; $('err').textContent = '';
   if (/json/.test(f.type) || /\.json$/i.test(f.name)) { try { await keep({ ...fromFile(await f.text()), id: 'c' + Date.now() }); } catch (x) { $('err').textContent = x.message; } return; }
-  closeTube(); src = f; if (pvv.src) URL.revokeObjectURL(pvv.src); pvv.src = URL.createObjectURL(f);
-  pvv.onloadedmetadata = async () => {
-    if (!isFinite(pvv.duration)) { await new Promise((k) => { pvv.ondurationchange = () => isFinite(pvv.duration) && k(); pvv.currentTime = 1e7; }); pvv.ondurationchange = null; }
-    $('st').max = Math.max(0, Math.floor(pvv.duration - 3)); $('st').value = 0; $('ln').max = Math.max(5, Math.min(60, Math.ceil(pvv.duration))); $('ln').value = Math.min(45, Math.ceil(pvv.duration)); $('nm').value = f.name.replace(/\.[^.]+$/, '').slice(0, 24); kind('plain'); page(2); pvv.currentTime = 0.05; };
-  pvv.onerror = () => { page(1); $('err').textContent = '這個影片格式打不開，換成 MP4 再試。'; };
+  try { await loadVid(f, f.name.replace(/\.[^.]+$/, '').slice(0, 24)); } catch (x) { page(1); $('err').textContent = x.message; }
 };
 $('go').onclick = async () => {
   if (busy) return; busy = true; stopIt = false; $('err').textContent = ''; page(3);
   const start = +$('st').value, len = Math.min(+$('ln').value, (yp ? yp.getDuration() || 1e4 : pvv.duration) - start), mirrored = $('mir').checked;
   try {
-    const yt = yid, o = await (yp ? captureTab.bind(null, yp, $('tube')) : capture.bind(null, pvv))({ start, len, crop: $('crop').value / 100, mirrored }, (s, p) => { $('pn').textContent = s; if (p == null) $('pg').removeAttribute('value'); else $('pg').value = p; }, () => stopIt || !$('dlg').open);
-    if (o) await keep({ ...o, id: 'c' + Date.now(), name: $('nm').value.trim() || '我的舞', start, mirrored, ...(yt ? { yt } : { blob: src }) }); else page(2);
+    const yt = yid, o = await (yp ? captureTab.bind(null, yp, $('tube')) : capture.bind(null, pvv, box))({ start, len, crop: $('crop').value / 100, mirrored }, (s, p) => { $('pn').textContent = s; if (p == null) $('pg').removeAttribute('value'); else $('pg').value = p; }, () => stopIt || !$('dlg').open);
+    if (o) await keep({ ...o, id: 'c' + Date.now(), name: $('nm').value.trim() || '我的舞', start, mirrored, ...(yt ? { yt } : src ? { blob: src } : {}) }); else page(2);
   } catch (x) { console.error(x); page(2); $('err').textContent = /fetch|import|load|network/i.test(x.message) ? '辨識模型下載不下來，檢查網路再試。' : x.message; }
   busy = false;
 };

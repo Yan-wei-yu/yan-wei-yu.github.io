@@ -30,7 +30,8 @@ const SW = [0, 4, 5, 6, 1, 2, 3, 8, 7, 10, 9, 12, 11, 14, 13, 16, 15, 18, 17, 20
 let clock = 1;
 
 // crop：上緣切掉的比例；mirrored：影片是鏡像的
-export const capture = (video, o, note, stop) => run({ W: video.videoWidth, H: video.videoHeight, dur: video.duration, draw: (cx, ...a) => cx.drawImage(video, ...a), drive: (...a) => playFile(video, ...a) }, o, note, stop);
+// box：只看畫面上的一塊
+export const capture = (video, box, o, note, stop) => run({ W: box?.w || video.videoWidth, H: box?.h || video.videoHeight, dur: video.duration, draw: (cx, x, y, ...a) => cx.drawImage(video, x + (box?.x || 0), y + (box?.y || 0), ...a), drive: (...a) => playFile(video, ...a) }, o, note, stop);
 
 // 一邊播 YouTube 一邊抓：畫面來自使用者自己按「分享這個分頁」，只留下動作，不留影片
 export async function captureTab(p, box, o, note, stop) {
@@ -47,6 +48,37 @@ export async function captureTab(p, box, o, note, stop) {
       draw: (cx, x, y, w, h, ...to) => { const q = box.getBoundingClientRect(), s = v.videoWidth / innerWidth, u = (q.height / H) * s; cx.drawImage(v, q.left * s + x * u, q.top * s + y * u, w * u, h * u, ...to); },
       drive: (...a) => playTube(p, v, () => gone, ...a) }, o, note, stop);
   } finally { stream.getTracks().forEach((t) => t.stop()); try { p.pauseVideo(); } catch {} }
+}
+// 錄使用者分享的另一個分頁（IG），錄到 stop() 或分享結束
+export async function recordTab(max) {
+  let stream;
+  try { stream = await navigator.mediaDevices.getDisplayMedia({ video: { frameRate: 30, displaySurface: 'browser' }, audio: false, selfBrowserSurface: 'exclude', monitorTypeSurfaces: 'exclude', surfaceSwitching: 'exclude' }); }
+  catch (e) { if (e.name === 'NotAllowedError') throw new Error('要選 IG 的分頁，再按「分享」。影片只在你的電腦上看，不會傳出去'); throw e; }
+  const tr = stream.getVideoTracks()[0], mime = ['video/webm;codecs=vp8', 'video/webm', 'video/mp4'].find((t) => MediaRecorder.isTypeSupported(t)), r = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 9e6 }), parts = [], t0 = performance.now();
+  const stop = () => { if (r.state !== 'inactive') r.stop(); }, to = setTimeout(stop, max * 1000);
+  const done = new Promise((ok) => { r.ondataavailable = (e) => e.data.size && parts.push(e.data); r.onstop = () => { clearTimeout(to); stream.getTracks().forEach((t) => t.stop()); ok(performance.now() - t0 > 4000 && parts.length ? new Blob(parts, { type: mime }) : null); }; });
+  tr.onended = stop; r.start(1000); return { stop, done, t0 };
+}
+// 分頁裡只有影片那塊一直在動，用這個找出人在哪
+export async function liveBox(v) {
+  const W = v.videoWidth, H = v.videoHeight, w = 160, h = Math.max(1, Math.round((w * H) / W)), cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true }), hit = new Uint8Array(w * h), N = 16; cv.width = w; cv.height = h; let prev = null;
+  for (let i = 0; i < N; i++) {
+    await seek(v, Math.max(0.05, Math.min(v.duration - 0.1, 1 + ((v.duration - 2) * i) / (N - 1)))); cx.drawImage(v, 0, 0, w, h); const d = cx.getImageData(0, 0, w, h).data;
+    if (prev) for (let k = 0; k < w * h; k++) if (Math.abs(d[k * 4] - prev[k * 4]) + Math.abs(d[k * 4 + 1] - prev[k * 4 + 1]) + Math.abs(d[k * 4 + 2] - prev[k * 4 + 2]) > 54) hit[k]++;
+    prev = d;
+  }
+  // 最大的一塊連在一起的區域（隔兩格內算連著）
+  const on = (k) => hit[k] >= 2, seen = new Uint8Array(w * h); let best = null;
+  for (let k = 0; k < w * h; k++) if (on(k) && !seen[k]) {
+    const q = [k]; seen[k] = 1; let n = 0, x0 = w, x1 = 0, y0 = h, y1 = 0;
+    while (q.length) { const c = q.pop(), x = c % w, y = (c / w) | 0; n++; x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y);
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) { const X = x + dx, Y = y + dy, e = Y * w + X; if (X >= 0 && Y >= 0 && X < w && Y < h && !seen[e] && on(e)) { seen[e] = 1; q.push(e); } } }
+    if (!best || n > best.n) best = { n, x0, x1, y0, y1 };
+  }
+  if (!best || best.y1 - best.y0 < h * 0.2) return null;
+  const s = W / w, bw = best.x1 - best.x0 + 1, bh = best.y1 - best.y0 + 1, mx = Math.max(2, bw * 0.08), my = Math.max(2, bh * 0.05);
+  const x = Math.max(0, (best.x0 - mx) * s), y = Math.max(0, (best.y0 - my) * s), x2 = Math.min(W, (best.x1 + 1 + mx) * s), y2 = Math.min(H, (best.y1 + 1 + my) * s);
+  return { x: Math.round(x), y: Math.round(y), w: Math.round(x2 - x), h: Math.round(y2 - y) };
 }
 // YouTube 會先播廣告，所以只在影片時間真的往前走的時候抓
 async function playTube(p, v, gone, start, end, grab, tell, stop, note) {
