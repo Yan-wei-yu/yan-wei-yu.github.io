@@ -171,6 +171,7 @@ export function clean(F, n) {
 export const pack = (F) => Int16Array.from(F, (v) => Math.max(-32000, Math.min(32000, Math.round(v * 8000))));
 
 const XX = new Vector3(1, 0, 0), YY = new Vector3(0, 1, 0), FZ = new Vector3(0, 0, 1);
+const SWAY = 0.45;
 const PITCH = new Quaternion().setFromAxisAngle(XX, -0.1);
 const ang = (a, b) => (a.angleTo(b) * 180) / Math.PI;
 const SOLE = [[-ANKLE, -0.05], [-ANKLE, 0.17]];
@@ -179,6 +180,9 @@ export function solve(rig, g, fix) {
   const P = (i) => new Vector3(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]), mid = (a, b) => P(a).add(P(b)).multiplyScalar(0.5);
   const up = mid(11, 12).sub(mid(23, 24)), q = () => new Quaternion();
   const hipQ = align(YY, XX, up, P(23).sub(P(24)), q()), chQ = align(YY, XX, up, P(11).sub(P(12)), q());
+  // 骨盆和胸口不是一整塊：身體往旁邊倒、肩膀還是平的時候，腰會折，骨盆斜得更多，胸口斜得少
+  const sl = P(11).sub(P(12)).applyQuaternion(chQ.clone().invert()), sway = Math.max(-0.5, Math.min(0.5, Math.atan2(sl.y, sl.x))) * SWAY;
+  chQ.multiply(q().setFromAxisAngle(FZ, sway)); hipQ.multiply(q().setFromAxisAngle(FZ, -sway));
   const face = P(0).sub(mid(7, 8)), hdQ = align(XX, FZ, P(7).sub(P(8)), face, q()).multiply(PITCH);
   rig.body(fix ? fix.root : new Vector3(g[RX], 0.92, 0), hipQ, chQ, hdQ);
   const fwd = FZ.clone().applyQuaternion(chQ), hf = FZ.clone().applyQuaternion(hipQ);

@@ -155,11 +155,49 @@ json.dump([[suv[a].tolist() for a in t] for v,t,_ in SF if RG[tuple(v)]=='pants'
 emit('shirt',SP,SF,suit,keep=lambda v,m:RG[tuple(v)]=='shirt')
 emit('pants',SP,SF,suit,keep=lambda v,m:RG[tuple(v)]=='pants')
 for s,k in(('L',1),('R',-1)): emit('shoe'+s,HP,HF,shoes,keep=lambda v,m:HP[v[0],0]*k>0 and HP[v][:,1].min()<low+.35)
+# 瀏海：一束一束貼著頭型往前垂，尾端收尖，長度到眉毛上緣
+def fringe(HP_):
+    rg=np.random.default_rng(11); eL,eR=joint('eye.L____head'),joint('eye.R____head'); E=(eL+eR)/2; C=E+[0,.30,-.95]
+    pts=np.r_[V[bv],HP_]; pts=pts[(pts[:,1]>E[1]-1.0)]; Q=pts-C; r_=np.linalg.norm(Q,axis=1); U_=Q/r_[:,None]
+    def rad(d): c=U_@d; w=c>np.cos(np.radians(9)); return np.sort(r_[w])[-6:].mean() if w.sum()>6 else np.nan
+    dirn=lambda ph,el:np.array([np.sin(ph)*np.cos(el),np.sin(el),np.cos(ph)*np.cos(el)])
+    PS=[];US=[];FA=[];NN=[]; SEG=8
+    for layer,(cnt,span,el0,lift,down) in enumerate(((32,80,55,.03,.0),(28,78,64,.045,.04),(24,68,73,.055,.09))):
+        for i in range(cnt):
+            p0=np.radians(-span+2*span*(i+.5)/cnt+rg.normal()*1.6); side=min(1,max(0,(abs(np.degrees(p0))-38)/30))
+            tipy=E[1]+.07+down+rg.normal()*.08-side*.24+.05*np.exp(-((np.degrees(p0)-16)/9)**2); sw=np.radians((-11 if np.degrees(p0)<16 else 9)+rg.normal()*7)*(1-side*.75); wd=.155*rg.uniform(.7,1.2)
+            R0=1.2; et=np.arcsin(np.clip((tipy-C[1])/R0,-.95,.95)); e0=np.radians(el0+rg.normal()*3); row=[]
+            for a in range(SEG+1):
+                t=a/SEG; ph=p0+sw*t*t; el=e0+(et-e0)*t; dd=dirn(ph,el); R=rad(dd); row.append((dd,ph,el,R,t))
+            Rs=np.array([q[3] for q in row]); Rs=np.where(np.isfinite(Rs),Rs,np.nanmedian(Rs)); Rs=np.convolve(np.r_[Rs[0],Rs,Rs[-1]],[.25,.5,.25],'valid')
+            b=sum(len(x) for x in PS)
+            ctr=np.array([C+q[0]*(Rk+lift*(1-.6*side)*np.sin(np.pi*min(1,q[4]*.85))+.03-.09*max(0,1-q[4]*3.2)) for q,Rk in zip(row,Rs)]); tan=np.gradient(ctr,axis=0)
+            vv=[]
+            for (dd,ph,el,_,t),c,tg in zip(row,ctr,tan):
+                sd=np.cross(tg,dd); sd/=np.linalg.norm(sd); h_=wd*(1-.55*t**1.6); vv+=[c-sd*h_-dd*.035,c+dd*.02,c+sd*h_-dd*.035]
+            PS.append(np.array(vv)); fl=rg.random()<.5; ux=rg.integers(0,4)*.055
+            for a in range(SEG+1):
+                for m in range(3): US.append((ux+(.002+.051*((2-m if fl else m)/2)),1-(.01+.38*a/SEG)))
+            for a in range(SEG):
+                for m in range(2): q=b+a*3+m; FA.append(((q,q+1,q+4,q+3),(q,q+1,q+4,q+3),0))
+    P_=np.concatenate(PS); N=np.zeros_like(P_)
+    for v,_,_ in FA: N[list(v)]+=np.cross(P_[v[2]]-P_[v[0]],P_[v[3]]-P_[v[1]])
+    N/=np.linalg.norm(N,axis=1,keepdims=True)+1e-12; o_=((P_-C)*N).sum(1)<0; N[o_]*=-1
+    si=np.zeros((len(P_),4),'u1'); sw_=np.zeros((len(P_),4),'u1'); si[:,0]=BI['head']; sw_[:,0]=255; idx=[]
+    for v,_,_ in FA: idx+=[v[0],v[1],v[2],v[0],v[2],v[3]]
+    FR.append(dict(P=P_,N=N,uv=np.array(US),si=si,sw=sw_,idx=np.array(idx)))
+FR=[]
 for n,p in(('hair','hair/'+(sys.argv[4] if len(sys.argv)>4 else 'short02')),('brow','eyebrows/eyebrow001'),('eye','eyes/HighPolyEyes')):
     j,P=proxy(p); F=quads(j)
     if n=='eye':  # 角膜那層是透明的，拿掉
         U=np.array(j['uvs'][0]).reshape(-1,2); F=[f for f in F if not(U[f[1]][:,0].min()>.84 and U[f[1]][:,1].max()<.16)]
+    if n=='hair':
+        Eh=joint('eye.L____head'); Nh=np.zeros_like(P)
+        for v,_,_ in F: Nh[v]+=np.cross(P[v[2]]-P[v[0]],P[v[-1]]-P[v[1]])
+        Nh/=np.linalg.norm(Nh,axis=1,keepdims=True)+1e-9; P=P+Nh*(.085*np.clip((P[:,1]-Eh[1]-.1)/.6,0,1))[:,None]; fringe(P)
     emit(n,P,F,j)
+h_=next(p for p in parts if p['name']=='hair'); f_=FR[0]; h_['idx']=np.r_[h_['idx'],f_['idx']+len(h_['P'])]
+for q in('P','N','uv','si','sw'): h_[q]=np.concatenate([h_[q],f_[q].astype(h_[q].dtype)])
 LV=V.copy(); ec={s:JA0 for s,JA0 in(('L',joint('eye.L____head')),('R',joint('eye.R____head')))}
 lash=[i for i,m in enumerate(mats) if 'eyelashes' in m]; emit('lash',V,[f for f in bodyF if f[2] in lash and np.mean([V[a][1] for a in f[0]])>ec['L'][1]+.02],J)
 # 單位換成公尺，鞋底放在 y=0

@@ -23,7 +23,13 @@ shirt=np.clip(.90+sl*1.6,0,1)*(.42+.58*ao); c=np.stack([shirt*.985,shirt*.985,sh
 pl=np.clip(.045+l*.16,0,1)*(.5+.5*ao); pc=np.stack([pl*.98,pl,pl*1.12],2); c[pants]=pc[pants]; out(c,'suit',84)
 Image.open(C+'normal.png').convert('RGB').resize((1024,1024),Image.LANCZOS).save(OUT+'/suitn.webp',quality=88,method=6)
 h=Image.open(P+'hair/'+HR+'/textures/'+HR+'_diffuse.png').convert('RGBA'); h=arr(up(h,1024)); hl=h[...,:3].mean(2); hl=hl/ max(hl[h[...,3]>.9].max(),1e-3)
-hc=np.stack([.035+hl*.60,.026+hl*.46,.022+hl*.38],2); out(np.dstack([hc,h[...,3]]),'hair',88)
+hc=np.stack([.028+hl*.17,.027+hl*.165,.031+hl*.18],2); ha=h[...,3].copy()
+# 瀏海用的髮束，畫在貼圖左上角空白處
+for q in range(4):
+    w,H_=54,400; x0=int(q*.055*1024)+1; x=(np.arange(w)+.5)/w; y=np.arange(H_)/H_; g=np.random.default_rng(40+q); st=np.repeat(g.random(27),2)[:w]; st=.6*st+.4*np.roll(st,1)
+    end=.80+.2*np.convolve(np.r_[g.random(w+4)],np.ones(5)/5,'valid')[:w]-1.1*np.abs(x-.5)**2*1.6; al=np.clip((end[None]-y[:,None])*14,0,1)*np.clip(np.minimum(x,1-x)*9,0,1)[None]
+    sh=.10+.42*st[None]*(.55+.45*np.exp(-((y[:,None]-.30)/.14)**2)*1.6); ha[10:10+H_,x0:x0+w]=al; hc[10:10+H_,x0:x0+w]=np.stack([.028+sh*.17,.027+sh*.165,.031+sh*.18],2)
+out(np.dstack([hc,ha]),"hair",88)
 b=arr(up(Image.open(P+'eyebrows/eyebrow'+BR+'/textures/eyebrow'+BR+'.png').convert('RGBA'),256)); out(np.dstack([np.full((256,256,3),[.07,.05,.045]),np.clip(b[...,3]*1.35,0,1)]),'brow',90)
 e=arr(up(Image.open(P+'eyes/HighPolyEyes/textures/brown_eye.png').convert('RGB'),512)); r=np.clip((e[...,0]-e[...,1]-.12)*5,0,1)[...,None]; e=e*(1-r)+(e.mean(2,keepdims=True)*[.95,.62,.42]*1.1)*r; out(np.clip(e*1.03,0,1),'eye',88)
 Image.open(P+'clothes/shoes06/textures/shoes06_diffuse.png').convert('RGB').resize((512,512)).save('/tmp/sh.png')
