@@ -10,6 +10,8 @@ const COL = { R: 0xff7a45, L: 0x38d9a9, stage: 0x2b3bb8 };
 
 // ── 舞台 ──
 const cv = $('cv'); let gl;
+// 沒用到顯示卡的瀏覽器改用軟體畫，陰影和解析度要省一點，動作才順
+const SOFT = (() => { try { const g = document.createElement('canvas').getContext('webgl2'), e = g.getExtension('WEBGL_debug_renderer_info'); const n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)); g.getExtension('WEBGL_lose_context')?.loseContext(); return /basic render|swiftshader|llvmpipe|softpipe|software/i.test(n); } catch { return false; } })();
 try { gl = new T.WebGLRenderer({ canvas: cv, antialias: true }); }
 catch (e) { $('load').textContent = '這個瀏覽器沒有開 3D 繪圖（WebGL），換 Chrome 或 Safari 再開一次。'; throw e; }
 gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setPixelRatio(Math.min(2, devicePixelRatio)); gl.toneMapping = T.NeutralToneMapping;
@@ -17,7 +19,7 @@ const scene = new T.Scene(); scene.background = new T.Color(COL.stage);
 { const pm = new T.PMREMGenerator(gl); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55; pm.dispose(); }
 scene.add(new T.HemisphereLight(0xffffff, 0x6a76e0, 0.75));
 const sun = new T.DirectionalLight(0xfff1e2, 2.2); sun.position.set(1.6, 4.2, 3.2); sun.castShadow = true;
-sun.shadow.mapSize.set(1536, 1536); Object.assign(sun.shadow.camera, { left: -1.8, right: 1.8, top: 2.2, bottom: -1.2, near: 1, far: 9 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 5; scene.add(sun, sun.target);
+sun.shadow.mapSize.setScalar(SOFT ? 512 : 1536); Object.assign(sun.shadow.camera, { left: -1.8, right: 1.8, top: 2.2, bottom: -1.2, near: 1, far: 9 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 5; scene.add(sun, sun.target);
 const rim = new T.DirectionalLight(0x9fb0ff, 1.5); rim.position.set(-2.5, 2.5, -3); scene.add(rim);
 const pool = document.createElement('canvas'); pool.width = pool.height = 256; { const x = pool.getContext('2d'), g = x.createRadialGradient(128, 128, 30, 128, 128, 127); g.addColorStop(0, '#fff'); g.addColorStop(0.45, '#999'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); }
 const floor = new T.Mesh(new T.CircleGeometry(4.6, 64), new T.MeshStandardMaterial({ color: 0x3f50d6, roughness: 0.95, envMapIntensity: 0.4, toneMapped: false, transparent: true, alphaMap: new T.CanvasTexture(pool) })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
@@ -31,7 +33,7 @@ const rig = new Rig(); rig.finish();
 const bones = BONES.map((n) => { const b = new T.Bone(); b.name = n; b.position.copy(BIND.p[n]); b.quaternion.copy(BIND.q[n]); dancer.add(b); return b; });
 const one = new T.Vector3(1, 1, 1), texs = new T.TextureLoader();
 const tex = (n, srgb = true) => { const t = texs.load(n + '.webp'); if (srgb) t.colorSpace = T.SRGBColorSpace; t.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy()); return t; };
-const BAND = { r0: 1, r1: 1, y: 0.0325, z: 0.0365, oy: 0.0005, oz: -0.0015, at: 0.052 };
+const BAND = { r0: 1, r1: 1, y: 0.0365, z: 0.0405, oy: 0.0005, oz: -0.0015, at: 0.052 };
 function looks() {
   const S = (o) => new T.MeshStandardMaterial(o), suit = tex('suit'), nm = tex('suitn', false), hair = { map: tex('hair'), roughness: 0.5, alphaTest: 0.35, alphaToCoverage: true, side: T.DoubleSide };
   return {
@@ -168,12 +170,12 @@ function follow(y, now, dt) {
   const err = y + Math.min(0.6, (now - seen.at) / 1000) * st.speed - st.t;
   st.t = Math.max(0, Math.abs(err) > 0.35 ? y : st.t + dt * st.speed + err * Math.min(1, dt * 1.5));
 }
-let last = performance.now(), W = 0, H = 0, slow = 0, ratio = Math.min(2, devicePixelRatio);
+let last = performance.now(), W = 0, H = 0, slow = 0, ratio = Math.min(2, devicePixelRatio), beat = 0.05; const LOW = 0.6;
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000); last = now; const c = st.cur; if (!c || busy) return;
   // 裝置跑不動就降解析度，動作要順比較重要
-  slow = dt > 0.026 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); gl.setPixelRatio(ratio); W = 0; slow = 0; }
+  if (dt > 0.004) beat = Math.min(beat * 1.002, dt); slow = dt > Math.max(0.026, beat * 1.4) ? slow + 1 : Math.max(0, slow - 0.5); if (slow > 24 && ratio > LOW) { ratio = Math.max(LOW, ratio - (ratio > 1 ? 0.5 : 0.2)); gl.setPixelRatio(ratio); W = 0; slow = 0; }
   if (st.on) {
     if (useTube()) { // 剛跳轉時 YouTube 回報的還是舊時間，先等一下
       const y = tube.getCurrentTime() - c.raw.start; if (tube.getPlayerState() === 1 && (now > hold || Math.abs(y - st.t) < 0.4)) follow(y, now, dt); }

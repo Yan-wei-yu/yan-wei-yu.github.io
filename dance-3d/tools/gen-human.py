@@ -137,6 +137,19 @@ for v,t,_ in SF:
 
 belly=JA['hips'][1]
 sx=np.abs(V[:,0]); hd|=(sx>1.05)&(V[:,1]>JA['chest'][1])&(sx<JA['armL'][0]*1.5)&(V[:,1]<JA['neck'][1]+.4)
+# 襯衫底下看不到的皮膚拿掉，動作大的時候才不會穿出來；開口旁邊留一圈
+SN=np.zeros_like(SP); shirtF=[v for v,t,_ in SF if RG[tuple(v)]=='shirt']
+for v in shirtF: SN[v]+=np.cross(SP[v[2]]-SP[v[0]],SP[v[-1]]-SP[v[1]])
+sh=np.array(sorted({a for v in shirtF for a in v})); n_=SN[sh]/(np.linalg.norm(SN[sh],axis=1,keepdims=True)+1e-12); cov=np.zeros(len(V),bool)
+bv=np.array(sorted({a for f in bodyF if mats[f[2]]=='body' for a in f[0]}))
+for a in bv:
+    if not JA['hips'][1]-1<V[a,1]<JA['neck'][1]+1.2: continue
+    q=SP[sh]-V[a]; i=np.argmin((q**2).sum(1)); up=q[i]@n_[i]; lat=np.linalg.norm(q[i]-up*n_[i]); cov[a]=up>0 and lat<.16 and up<1
+nbr={}
+for f in bodyF:
+    for a in f[0]: nbr.setdefault(a,set()).update(f[0])
+cov=np.array([cov[a] and all(cov[b] or hd[b] for b in nbr.get(a,())) for a in range(len(V))]); wr=np.minimum(np.linalg.norm(V-JA['handL'],axis=1),np.linalg.norm(V-JA['handR'],axis=1))>1.2
+print('cov',(cov&wr&~hd).sum()); hd|=cov&wr
 emit('skin',V,[f for f in bodyF if mats[f[2]]=='body'],J,keep=lambda v,m:not all(hd[a] for a in v))
 json.dump([[suv[a].tolist() for a in t] for v,t,_ in SF if RG[tuple(v)]=='pants'],open(OUT+'/pants.json','w'))
 emit('shirt',SP,SF,suit,keep=lambda v,m:RG[tuple(v)]=='shirt')
