@@ -1,19 +1,26 @@
 # 慢慢跳
 
-3D 舞蹈練習網頁：慢速、放大手腳、八拍重複、鏡像，還能把影片或正在播的 YouTube 轉成 3D 動作（只在瀏覽器裡處理，只留下動作）。
+3D 舞蹈練習網頁：慢速、放大手腳、分段重複、鏡像。舞由使用者自己加：正在播的 YouTube、手邊的影片，或匯入動作檔。影片只在瀏覽器裡處理，只留下動作。
 
-- `src/dances.js`：三支自編練習舞。每個動作是一個八拍，`k(拍, 姿勢)` 寫關鍵姿勢。
-- `src/motion.js`：姿勢之間的補間和反向運動學。
-- `src/capture.js`：影片轉 3D（MediaPipe Holistic）。
+- `src/capture.js`：影片轉 3D（MediaPipe Holistic）、把動作套到人物、讓踩地的腳不滑。
+- `src/rig.js`、`src/joints.js`：人物骨架。
 - `src/yt.js`：YouTube 嵌入播放器，原曲從 YouTube 播。
-- `src/gen-body.mjs`：產生人物模型 `body.bin`。
+- `tools/`：產生人物 `body.bin` 和貼圖。人物是原創角色，沒有對應真人。
 
-改完重新打包：
+打包：
 
 ```sh
 npm i three esbuild
-npm run body    # 改人物外型時才需要
 npm run build
 ```
 
-用到的開源：three.js（MIT）、MediaPipe（Apache-2.0）、Archivo Black（OFL）。
+改人物外型時才需要（素材是 npm 的 `makehuman-data`）：
+
+```sh
+python3 tools/gen-human.py <makehuman-data>/public/data <makehuman-data>/src/json/targets/target-list.json out short02
+python3 tools/textures.py <makehuman-data>/public/data out short02
+```
+
+`out/body.bin`、`out/*.webp` 複製到這裡，`out/joints.json` 的內容放進 `src/joints.js`。
+
+用到的開源：three.js（MIT）、MediaPipe（Apache-2.0）、MakeHuman 核心素材（CC0）、Archivo Black（OFL）。

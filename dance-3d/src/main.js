@@ -1,25 +1,26 @@
 import * as T from 'three';
-import { BONES, restOf, Rig } from './rig.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { BIND, BONES, LEN, Rig, stand } from './rig.js';
 import { parseBody, SCALE } from './mesh.js';
-import { DANCES } from './dances.js';
 import { player, ytId } from './yt.js';
 import { capture, captureTab, Captured, store, toFile, fromFile, turnFrame, K } from './capture.js';
 
 const $ = (i) => document.getElementById(i);
-const COL = { R: 0xff7a45, L: 0x38d9a9, skin: 0xf3e7da, hair: 0x231d3d, suit: 0x171c4f, stage: 0x2b3bb8 };
+const COL = { R: 0xff7a45, L: 0x38d9a9, stage: 0x2b3bb8 };
 
 // ── 舞台 ──
 const cv = $('cv'); let gl;
 try { gl = new T.WebGLRenderer({ canvas: cv, antialias: true }); }
 catch (e) { $('load').textContent = '這個瀏覽器沒有開 3D 繪圖（WebGL），換 Chrome 或 Safari 再開一次。'; throw e; }
-gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setPixelRatio(Math.min(2, devicePixelRatio));
+gl.shadowMap.enabled = true; gl.shadowMap.type = T.PCFShadowMap; gl.setPixelRatio(Math.min(2, devicePixelRatio)); gl.toneMapping = T.NeutralToneMapping;
 const scene = new T.Scene(); scene.background = new T.Color(COL.stage); 
-scene.add(new T.HemisphereLight(0xffffff, 0x6a76e0, 1.9));
-const sun = new T.DirectionalLight(0xfff1e2, 2.5); sun.position.set(1.6, 4.2, 3.2); sun.castShadow = true;
+{ const pm = new T.PMREMGenerator(gl); scene.environment = pm.fromScene(new RoomEnvironment(), 0.04).texture; scene.environmentIntensity = 0.55; pm.dispose(); }
+scene.add(new T.HemisphereLight(0xffffff, 0x6a76e0, 0.75));
+const sun = new T.DirectionalLight(0xfff1e2, 2.2); sun.position.set(1.6, 4.2, 3.2); sun.castShadow = true;
 sun.shadow.mapSize.set(1536, 1536); Object.assign(sun.shadow.camera, { left: -1.8, right: 1.8, top: 2.2, bottom: -1.2, near: 1, far: 9 }); sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.02; sun.shadow.radius = 5; scene.add(sun, sun.target);
 const rim = new T.DirectionalLight(0x9fb0ff, 1.5); rim.position.set(-2.5, 2.5, -3); scene.add(rim);
 const pool = document.createElement('canvas'); pool.width = pool.height = 256; { const x = pool.getContext('2d'), g = x.createRadialGradient(128, 128, 30, 128, 128, 127); g.addColorStop(0, '#fff'); g.addColorStop(0.45, '#999'); g.addColorStop(1, '#000'); x.fillStyle = g; x.fillRect(0, 0, 256, 256); }
-const floor = new T.Mesh(new T.CircleGeometry(4.6, 64), new T.MeshStandardMaterial({ color: 0x3f50d6, roughness: 0.95, transparent: true, alphaMap: new T.CanvasTexture(pool) })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+const floor = new T.Mesh(new T.CircleGeometry(4.6, 64), new T.MeshStandardMaterial({ color: 0x3f50d6, roughness: 0.95, envMapIntensity: 0.4, toneMapped: false, transparent: true, alphaMap: new T.CanvasTexture(pool) })); floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
 { // 地上的定位膠帶
   const m = new T.MeshBasicMaterial({ color: 0x8794ff }), tape = (w, h, x, z, r = 0) => { const t = new T.Mesh(new T.PlaneGeometry(w, h), m); t.rotation.set(-Math.PI / 2, 0, r); t.position.set(x, 0.002, z); scene.add(t); };
   tape(0.22, 0.022, 0, 0, Math.PI / 4); tape(0.22, 0.022, 0, 0, -Math.PI / 4);
@@ -27,37 +28,39 @@ const floor = new T.Mesh(new T.CircleGeometry(4.6, 64), new T.MeshStandardMateri
 }
 const dancer = new T.Group(); scene.add(dancer);
 const rig = new Rig(); rig.finish();
-const bones = BONES.map((n) => { const b = new T.Bone(); b.name = n; b.position.copy(restOf(n)); dancer.add(b); return b; });
-function suitMat() {
-  const m = new T.MeshStandardMaterial({ color: COL.skin, roughness: 0.62 });
-  m.onBeforeCompile = (s) => {
-    s.uniforms.suit = { value: new T.Color(COL.suit) };
-    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vB;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvB = position;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vB; uniform vec3 suit;').replace('#include <color_fragment>', `#include <color_fragment>
-      float ax = abs(vB.x);
-      float neck = ax < .085 ? (vB.z > 0. ? 1.315 : 1.36) + pow(ax / .085, 4.) * .11 : 1.5;
-      float arm = mix(.2, .158, smoothstep(1.2, 1.28, vB.y)) - max(0., vB.y - 1.28) * .38;
-      float a = min(vB.y - 1.118, min(neck - vB.y, arm - ax));
-      float b = min(vB.y - .735, 1.004 - vB.y);
-      float d = max(a, b), w = fwidth(d) + 1e-5;
-      diffuseColor.rgb = mix(diffuseColor.rgb, suit, smoothstep(-w, w, d));`);
+const bones = BONES.map((n) => { const b = new T.Bone(); b.name = n; b.position.copy(BIND.p[n]); b.quaternion.copy(BIND.q[n]); dancer.add(b); return b; });
+const one = new T.Vector3(1, 1, 1), texs = new T.TextureLoader();
+const tex = (n, srgb = true) => { const t = texs.load(n + '.webp'); if (srgb) t.colorSpace = T.SRGBColorSpace; t.anisotropy = Math.min(8, gl.capabilities.getMaxAnisotropy()); return t; };
+const BAND = { r0: 1, r1: 1, y: 0.0325, z: 0.0365, oy: 0.0005, oz: -0.0015, at: 0.052 };
+function looks() {
+  const S = (o) => new T.MeshStandardMaterial(o), suit = tex('suit'), nm = tex('suitn', false), hair = { map: tex('hair'), roughness: 0.5, alphaTest: 0.35, alphaToCoverage: true, side: T.DoubleSide };
+  return {
+    skin: new T.MeshPhysicalMaterial({ map: tex('skin'), roughness: 0.58, sheen: 0.35, sheenRoughness: 0.5, sheenColor: new T.Color(0xff9a80) }),
+    shirt: S({ map: suit, normalMap: nm, roughness: 0.78, side: T.DoubleSide }), pants: S({ map: suit, normalMap: nm, roughness: 0.7 }),
+    hair: S(hair), brow: S({ map: tex('brow'), roughness: 0.8, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    eye: S({ map: tex('eye'), roughness: 0.12 }), lash: S({ color: 0x120d0c, roughness: 0.9, side: T.DoubleSide }),
+    shoeL: S({ vertexColors: true, roughness: 0.6 }), shoeR: S({ vertexColors: true, roughness: 0.6 }),
   };
-  return m;
 }
 const ready = fetch('body.bin').then((r) => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then((ab) => {
-  const mats = { body: suitMat(), hair: new T.MeshStandardMaterial({ color: COL.hair, roughness: 0.5 }) };
-  for (const s of 'LR') mats['hand' + s] = mats['shoe' + s] = new T.MeshStandardMaterial({ color: COL[s], roughness: 0.55 });
-  dancer.updateMatrixWorld(true);
-  const sk = new T.Skeleton(bones, BONES.map((n) => new T.Matrix4().makeTranslation(...restOf(n).clone().negate())));
+  const mats = looks(); dancer.updateMatrixWorld(true);
+  const sk = new T.Skeleton(bones, BONES.map((n) => new T.Matrix4().compose(BIND.p[n], BIND.q[n], one).invert()));
   for (const p of parseBody(ab)) {
     const g = new T.BufferGeometry();
     g.setAttribute('position', new T.BufferAttribute(Float32Array.from(p.pos, (v) => v * SCALE), 3));
     const nor = new Float32Array(p.n * 3); for (let i = 0; i < p.n; i++) for (let j = 0; j < 3; j++) nor[i * 3 + j] = p.nor[i * 4 + j] / 127;
-    g.setAttribute('normal', new T.BufferAttribute(nor, 3));
+    g.setAttribute('normal', new T.BufferAttribute(nor, 3)); g.setAttribute('uv', new T.BufferAttribute(p.uv, 2, true));
     g.setAttribute('skinIndex', new T.BufferAttribute(p.si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(p.sw, 4, true));
     g.setIndex(new T.BufferAttribute(p.idx, 1));
-    const m = new T.SkinnedMesh(g, mats[p.name]); m.castShadow = m.receiveShadow = true; m.frustumCulled = false;
+    if (p.name.startsWith('shoe')) { // 鞋面分左右顏色，鞋底白色
+      const a = new T.Color(COL[p.name[4]]), w = new T.Color(0xf4f4f4), c = new Float32Array(p.n * 3), q = new T.Color(), y = (i) => p.pos[i * 3 + 1] * SCALE;
+      for (let i = 0; i < p.n; i++) q.lerpColors(w, a, T.MathUtils.smoothstep(y(i), 0.019, 0.026)).toArray(c, i * 3); g.setAttribute('color', new T.BufferAttribute(c, 3)); }
+    const m = new T.SkinnedMesh(g, mats[p.name]); m.castShadow = !/brow|eye|lash/.test(p.name); m.receiveShadow = true; m.frustumCulled = false;
     dancer.add(m); m.bind(sk, new T.Matrix4());
+  }
+  for (const s of 'LR') { // 手腕的左右色帶
+    const b = new T.Mesh(new T.CylinderGeometry(BAND.r0, BAND.r1, 0.034, 28, 1, true), new T.MeshStandardMaterial({ color: COL[s], roughness: 0.65, side: T.DoubleSide })), k = s === 'L' ? 1 : -1;
+    b.rotation.z = (k * Math.PI) / 2; b.scale.set(BAND.y, 1, BAND.z); b.position.set(k * (LEN.fore - BAND.at), BAND.oy, BAND.oz); b.castShadow = true; bones[BONES.indexOf('twF' + s)].add(b);
   }
   $('load').hidden = true;
 }).catch((e) => { console.error(e); $('load').textContent = '人物載入失敗，請重新整理。'; });
@@ -66,10 +69,10 @@ const ready = fetch('body.bin').then((r) => { if (!r.ok) throw new Error(r.statu
 let busy = false;
 const st = { t: 0, on: false, speed: 1, view: 'full', yaw: 0, pitch: 0.06, zoom: 1, mirror: true, beat: true, loop: -1, cur: null };
 let list = [];
-const wrap = (d) => { const m = d.motion, k = 60 / m.bpm; return { id: d.id, name: d.name, beatLen: k, dur: m.total * k, pose: (t) => m.pose(t / k, rig),
-  sections: m.sections.map((s, i) => ({ ...s, tag: i ? String(i) : '', a: i ? (s.b0 - 0.5) * k : 0, b: (s.b1 - 0.5) * k, t0: s.b0 * k })) }; };
+// 還沒有舞的時候，人物站著等
+const NONE = { id: '', name: '', dur: 1, step: 0.25, pose: () => stand(rig), sections: [{ name: '', tip: '', tag: '', a: 0, b: 1, t0: 0 }] };
 const wrapCap = (o) => { const c = new Captured(o), S = 5, n = Math.max(1, Math.round(c.dur / S)), w = c.dur / n;
-  return { id: o.id, name: o.name, raw: o, dur: c.dur, pose: (t) => c.pose(t, rig), step: 0.25, sections: Array.from({ length: n }, (_, i) => ({ name: `第 ${i + 1} 段`, tip: '先用 0.5× 看清楚，再放大手或腳。', tag: String(i + 1), a: i * w, b: (i + 1) * w, t0: i * w, cues: [] })) }; };
+  return { id: o.id, name: o.name, raw: o, dur: c.dur, pose: (t) => c.pose(t, rig), replan: () => c.plan(), step: 0.25, sections: Array.from({ length: n }, (_, i) => ({ name: `第 ${i + 1} 段`, tip: '先用 0.5× 看清楚，再放大手或腳。', tag: String(i + 1), a: i * w, b: (i + 1) * w, t0: i * w })) }; };
 const secAt = (t) => { const S = st.cur.sections; let i = S.length - 1; while (i > 0 && t < S[i].a - 1e-4) i--; return i; };
 
 // ── 鏡頭 ──
@@ -90,21 +93,6 @@ function aim(cam, f, aspect, zoom, pitch) {
   cam.position.set(f.p.x + Math.sin(st.yaw) * Math.cos(P) * d, Math.max(0.05, f.p.y + Math.sin(P) * d), f.p.z + Math.cos(st.yaw) * Math.cos(P) * d); cam.lookAt(f.p); cam.updateProjectionMatrix();
 }
 
-// ── 節拍聲 ──
-let ac = null, nextTick = 0;
-function hit(when, i) {
-  const g = ac.createGain(); g.connect(ac.destination); const n = ((i % 8) + 8) % 8;
-  if (i % 1 === 0 && n % 2 === 0) { const o = ac.createOscillator(); o.frequency.setValueAtTime(n === 0 ? 170 : 130, when); o.frequency.exponentialRampToValueAtTime(48, when + 0.12); g.gain.setValueAtTime(n === 0 ? 0.75 : 0.55, when); g.gain.exponentialRampToValueAtTime(0.001, when + 0.2); o.connect(g); o.start(when); o.stop(when + 0.22); return; }
-  const len = i % 1 ? 0.03 : 0.12, b = ac.createBuffer(1, ac.sampleRate * len, ac.sampleRate), d = b.getChannelData(0); for (let j = 0; j < d.length; j++) d[j] = (Math.random() * 2 - 1) * (1 - j / d.length) ** 2;
-  const s = ac.createBufferSource(), f = ac.createBiquadFilter(); f.type = i % 1 ? 'highpass' : 'bandpass'; f.frequency.value = i % 1 ? 7000 : 1700; s.buffer = b; g.gain.value = i % 1 ? 0.12 : 0.6; s.connect(f).connect(g); s.start(when);
-}
-function ticks() {
-  const c = st.cur; if (!c.beatLen || !st.beat || !ac || !st.on) return;
-  const pos = (st.t / c.beatLen) * 2, rate = (st.speed / c.beatLen) * 2; if (nextTick < pos - 0.2 || nextTick > pos + 6) nextTick = Math.ceil(pos);
-  const end = (st.loop >= 0 ? c.sections[st.loop].b : c.dur) / c.beatLen * 2;
-  while ((nextTick - pos) / rate < 0.12) { if (nextTick < end) hit(ac.currentTime + Math.max(0, (nextTick - pos) / rate), nextTick / 2 + 4); nextTick++; }
-}
-
 // ── 播放 ──
 const vid = $('vid'); let wake = null;
 // 有 YouTube 原曲的舞：聲音開著時，時間跟著 YouTube 走
@@ -120,29 +108,30 @@ let hold = 0;
 function setOn(on) {
   if (on && st.t >= st.cur.dur - 0.05) jump(0);
   st.on = on; $('pi').setAttribute('d', on ? 'M6.5 4.5h4v15h-4zM13.5 4.5h4v15h-4z' : 'M7 4.5v15l12.5-7.5z'); $('play').setAttribute('aria-label', on ? '暫停' : '播放');
-  if (on) { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); nextTick = Math.ceil((st.t / (st.cur.beatLen || 1)) * 2 - 0.05); navigator.wakeLock?.request('screen').then((w) => { if (st.on) wake = w; else w.release(); }).catch(() => {}); }
+  if (on) { navigator.wakeLock?.request('screen').then((w) => { if (st.on) wake = w; else w.release(); }).catch(() => {}); }
   else { wake?.release().catch(() => {}); wake = null; }
   if (st.cur.url) { vid.playbackRate = st.speed; if (on) vid.play().catch(() => {}); else vid.pause(); }
   if (tube && tubeFor === st.cur) { if (on && st.beat) { tube.setPlaybackRate(st.speed); tube.seekTo(st.t + st.cur.raw.start, true); tube.playVideo(); } else tube.pauseVideo(); }
 }
-function jump(t) { st.t = Math.max(0, Math.min(st.cur.dur, t)); nextTick = Math.ceil((st.t / (st.cur.beatLen || 1)) * 2 - 0.05); if (st.cur.url) vid.currentTime = st.t + (st.cur.raw.start || 0); if (useTube() && st.on) { tube.seekTo(st.t + st.cur.raw.start, true); hold = performance.now() + 900; } }
-function step(d) { setOn(false); const c = st.cur, k = c.beatLen || c.step; jump((d > 0 ? Math.floor(st.t / k + 0.02) + 1 : Math.ceil(st.t / k - 0.02) - 1) * k); }
+function jump(t) { st.t = Math.max(0, Math.min(st.cur.dur, t)); if (st.cur.url) vid.currentTime = st.t + (st.cur.raw.start || 0); if (useTube() && st.on) { tube.seekTo(st.t + st.cur.raw.start, true); hold = performance.now() + 900; } }
+function step(d) { setOn(false); const k = st.cur.step; jump((d > 0 ? Math.floor(st.t / k + 0.02) + 1 : Math.ceil(st.t / k - 0.02) - 1) * k); }
 function setLoop(i) { st.loop = i; if (i >= 0) { const s = st.cur.sections[i]; if (st.t < s.a || st.t > s.b) jump(s.a); } ui(); }
 
 // ── 介面 ──
 const press = (box, k, v) => box.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset[k] === String(v))));
-let shown = -1, shownC = -2;
+let shown = -1;
 function ui() {
   press($('views'), 'v', st.view); press($('speeds'), 's', st.speed); press($('dances'), 'id', st.cur?.id);
   const y = Math.round((((st.yaw * 180) / Math.PI) % 360 + 360) % 360); press($('angles'), 'a', y);
-  $('mirror').setAttribute('aria-pressed', st.mirror); $('beat').setAttribute('aria-pressed', st.beat); $('beat').textContent = st.cur?.beatLen ? '節拍聲' : st.cur?.raw?.yt ? '原曲' : '聲音';
+  $('mirror').setAttribute('aria-pressed', st.mirror); $('beat').setAttribute('aria-pressed', st.beat); $('beat').textContent = st.cur?.raw?.yt ? '原曲' : '聲音';
   $('mhint').textContent = st.mirror ? '鏡像開著：像照鏡子，螢幕上橘色那邊動，你就動右手右腳。' : '鏡像關著：人物用自己的左右跳，適合從背面跟。';
   $('pip').hidden = st.view === 'full'; $('loop').setAttribute('aria-pressed', st.loop >= 0); $('loop').textContent = st.loop >= 0 ? '停止重複' : '重複這一段';
   $('blocks').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.i === st.loop)));
 }
-function pick(c) {
+function pick(c = NONE) {
+  document.querySelector('.app').classList.toggle('empty', c === NONE);
   if (st.on) setOn(false);
-  st.cur = c; st.loop = -1; shown = -1; shownC = -2; foc.on = fbody.on = false;
+  st.cur = c; st.loop = -1; shown = -1; foc.on = fbody.on = false;
   vid.hidden = !c.url; if (c.url) { vid.src = c.url; vid.muted = !st.beat; vid.style.transform = c.raw.mirrored === st.mirror ? '' : 'scaleX(-1)'; } else vid.removeAttribute('src');
   openTube(c);
   const bx = $('blocks'); bx.textContent = '';
@@ -158,23 +147,27 @@ function tabs() {
 function hud(t) {
   const c = st.cur, i = secAt(t), s = c.sections[i];
   if (i !== shown) {
-    shown = i; shownC = -2; $('sname').textContent = s.tag && c.beatLen ? `${s.tag}. ${s.name}` : s.name; $('stip').textContent = s.tip;
+    shown = i; $('sname').textContent = s.name; $('stip').textContent = s.tip;
     const ol = $('cues'); ol.textContent = '';
-    s.cues.forEach((q, j) => { const li = document.createElement('li'), b = document.createElement('button'), n = document.createElement('b'), x = document.createElement('span'); b.type = 'button'; n.textContent = s.cues.length === 4 ? j + 5 : j + 1; x.textContent = q; b.append(n, x); b.onclick = () => { setOn(false); jump(s.t0 + j * c.beatLen); }; li.append(b); ol.append(li); });
     if (c.raw) { const li = document.createElement('li'), li2 = document.createElement('li'), a = document.createElement('button'), d = document.createElement('button'); a.type = d.type = 'button'; a.textContent = '下載動作檔'; d.textContent = '刪掉這支';
       a.onclick = () => { const u = URL.createObjectURL(new Blob([toFile(c.raw)], { type: 'application/json' })), l = document.createElement('a'); l.href = u; l.download = `${c.name}.json`; l.click(); setTimeout(() => URL.revokeObjectURL(u), 4000); };
       d.onclick = async () => { if (d.dataset.ok) { await store.del(c.id).catch(() => {}); list = list.filter((e) => e !== c); tabs(); pick(list[0]); } else { d.dataset.ok = 1; d.textContent = '再按一次就刪掉'; } };
       const li3 = document.createElement('li'), b = document.createElement('button'); b.type = 'button'; b.textContent = '前後翻面';
-      b.onclick = () => { for (let i = 0; i < c.raw.n; i++) turnFrame(c.raw.data, i * K); store.put(c.raw).catch(() => {}); };
+      b.onclick = () => { for (let i = 0; i < c.raw.n; i++) turnFrame(c.raw.data, i * K); c.replan(); store.put(c.raw).catch(() => {}); };
       li.append(a); li2.append(d); li3.append(b); ol.append(li3, li, li2); }
   }
-  let k = -1; if (c.beatLen) { k = Math.min(s.cues.length - 1, Math.max(0, Math.floor((t - s.t0) / c.beatLen + 0.3))); }
-  if (k !== shownC) { shownC = k; $('num').textContent = k < 0 ? '' : s.cues.length === 4 ? k + 5 : k + 1; $('cue').textContent = k < 0 ? '' : s.cues[k]; if (k >= 0) $('cues').querySelectorAll('button').forEach((b, j) => (j === k ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current'))); }
   if (document.activeElement !== $('seek') || st.on) $('seek').value = (t / c.dur) * 1000;
   $('blocks').querySelectorAll('button').forEach((b) => { const q = c.sections[b.dataset.i]; b.firstChild.style.width = Math.max(0, Math.min(1, (t - q.a) / (q.b - q.a))) * 100 + '%'; });
 }
 
 // ── 每一格 ──
+// 影片回報的時間是一跳一跳的，自己按速度往前走，再慢慢對齊，畫面才會順
+const seen = { y: -1, at: 0 };
+function follow(y, now, dt) {
+  if (y !== seen.y) { seen.y = y; seen.at = now; }
+  const err = y + Math.min(0.6, (now - seen.at) / 1000) * st.speed - st.t;
+  st.t = Math.max(0, Math.abs(err) > 0.35 ? y : st.t + dt * st.speed + err * Math.min(1, dt * 1.5));
+}
 let last = performance.now(), W = 0, H = 0, slow = 0, ratio = Math.min(2, devicePixelRatio);
 function frame(now) {
   requestAnimationFrame(frame);
@@ -183,11 +176,10 @@ function frame(now) {
   slow = dt > 0.026 ? slow + 1 : Math.max(0, slow - 2); if (slow > 45 && ratio > 1) { ratio = Math.max(1, ratio - 0.5); gl.setPixelRatio(ratio); W = 0; slow = 0; }
   if (st.on) {
     if (useTube()) { // 剛跳轉時 YouTube 回報的還是舊時間，先等一下
-      const y = tube.getCurrentTime() - c.raw.start; if (tube.getPlayerState() === 1 && (now > hold || Math.abs(y - st.t) < 0.4)) st.t = Math.max(0, y); }
-    else if (c.url && !vid.paused && vid.readyState > 2) st.t = vid.currentTime - (c.raw.start || 0); else if (!c.url || vid.readyState < 1) st.t += dt * st.speed;
+      const y = tube.getCurrentTime() - c.raw.start; if (tube.getPlayerState() === 1 && (now > hold || Math.abs(y - st.t) < 0.4)) follow(y, now, dt); }
+    else if (c.url && !vid.paused && vid.readyState > 2) follow(vid.currentTime - (c.raw.start || 0), now, dt); else if (!c.url || vid.readyState < 1) st.t += dt * st.speed;
     if (st.loop >= 0) { const s = c.sections[st.loop]; if (st.t >= s.b || st.t < s.a - 0.3) jump(s.a); }
     else if (st.t >= c.dur) { setOn(false); st.t = c.dur; }
-    ticks();
   }
   c.pose(Math.max(0, Math.min(c.dur, st.t)));
   bones.forEach((b, i) => { b.position.copy(rig.p[BONES[i]]); b.quaternion.copy(rig.q[BONES[i]]); });
@@ -208,12 +200,12 @@ $('play').onclick = () => setOn(!st.on); $('prev').onclick = () => step(-1); $('
 const setView = (v) => { st.view = v; st.zoom = 1; ui(); };
 $('views').onclick = (e) => { const v = e.target.dataset.v; if (v) setView(v); };
 $('pip').onclick = () => setView('full'); $('pip').setAttribute('aria-label', '回到全身');
-$('speeds').onclick = (e) => { const s = +e.target.dataset.s; if (!s) return; st.speed = s; vid.playbackRate = s; if (tube) tube.setPlaybackRate(s); nextTick = Math.ceil((st.t / (st.cur.beatLen || 1)) * 2); ui(); };
+$('speeds').onclick = (e) => { const s = +e.target.dataset.s; if (!s) return; st.speed = s; vid.playbackRate = s; if (tube) tube.setPlaybackRate(s); ui(); };
 $('angles').onclick = (e) => { const a = e.target.dataset.a; if (a == null) return; st.yaw = (+a * Math.PI) / 180; st.pitch = 0.06; setMirror(a !== '180'); };
 const setMirror = (m) => { st.mirror = m; foc.on = fbody.on = false; if (st.cur.url) vid.style.transform = st.cur.raw.mirrored === m ? '' : 'scaleX(-1)'; ui(); };
 $('mirror').onclick = () => setMirror(!st.mirror);
 $('beat').onclick = () => { st.beat = !st.beat; vid.muted = !st.beat; if (tube && st.on) { if (st.beat) { tube.setPlaybackRate(st.speed); tube.seekTo(st.t + st.cur.raw.start, true); hold = performance.now() + 900; tube.playVideo(); } else tube.pauseVideo(); } ui(); };
-$('loop').onclick = () => { const i = secAt(st.t); setLoop(st.loop >= 0 ? -1 : Math.max(i, st.cur.sections[0].tag ? 0 : 1)); };
+$('loop').onclick = () => { const i = secAt(st.t); setLoop(st.loop >= 0 ? -1 : i); };
 $('all').onclick = () => { setLoop(-1); jump(0); setOn(true); };
 $('seek').oninput = (e) => { if (st.loop >= 0) setLoop(-1); jump((e.target.value / 1000) * st.cur.dur); };
 addEventListener('keydown', (e) => { if (/INPUT|BUTTON/.test(e.target.tagName) || $('dlg').open) return; if (e.key === ' ') { e.preventDefault(); setOn(!st.on); } if (e.key === 'ArrowLeft') step(-1); if (e.key === 'ArrowRight') step(1); });
@@ -274,6 +266,6 @@ $('go').onclick = async () => {
 };
 $('cancel').onclick = () => { stopIt = true; };
 
-list = DANCES.map(wrap); tabs(); pick(list.find((d) => '#' + d.id === location.hash) || list[0]);
-store.all().then((a) => { a.forEach((o) => { const c = wrapCap(o); if (o.blob) c.url = URL.createObjectURL(o.blob); list.push(c); }); if (a.length) { tabs(); ui(); } }).catch(() => {});
+tabs(); pick(); $('add').onclick = openDlg;
+store.all().then((a) => { a.forEach((o) => { const c = wrapCap(o); if (o.blob) c.url = URL.createObjectURL(o.blob); list.push(c); }); if (a.length) { tabs(); if (st.cur === NONE) pick(list[0]); } }).catch(() => {});
 ready.then(() => requestAnimationFrame(frame));

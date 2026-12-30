@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "body": "node src/gen-body.mjs",
     "build": "esbuild src/main.js --bundle --minify --format=esm --outfile=app.js"
   }
 }

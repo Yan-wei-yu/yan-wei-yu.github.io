@@ -1,64 +1,43 @@
-// 骨架：所有關節在綁定姿勢（T 字）時旋轉都是 0，世界座標旋轉直接存在 q 裡。
+// 骨架：控制用的姿勢以 T 字為 0，世界座標旋轉直接存在 q 裡；網格是照人物原始姿勢（BIND）綁的。
 // 座標：Y 朝上，人物面向 +Z，人物自己的左邊是 +X。單位是公尺。
 import { Vector3, Quaternion, Matrix4 } from 'three';
+import { JOINTS } from './joints.js';
 
 const V = (x = 0, y = 0, z = 0) => new Vector3(x, y, z);
 export const SIDES = ['L', 'R'];
 export const sgn = (s) => (s === 'L' ? 1 : -1);
+const J = {}; for (const n in JOINTS) J[n] = V(...JOINTS[n]);
 
-// 每根手指：掌指關節位置（相對手腕）、張開角度、三節長度、半徑
-export const FINGERS = [
-  { n: 'th', o: [0.022, -0.008, 0.024], d: [0.62, -0.16, 0.77], len: [0.040, 0.030, 0.024], r: [0.0128, 0.0112, 0.0096] },
-  { n: 'ix', o: [0.088, 0, 0.031], a: 9, len: [0.040, 0.025, 0.020], r: [0.0098, 0.0093, 0.0085] },
-  { n: 'md', o: [0.092, 0, 0.0095], a: 2.5, len: [0.044, 0.028, 0.021], r: [0.0099, 0.0094, 0.0086] },
-  { n: 'rg', o: [0.088, 0, -0.0115], a: -4, len: [0.041, 0.026, 0.020], r: [0.0096, 0.009, 0.0082] },
-  { n: 'pk', o: [0.080, 0, -0.031], a: -12, len: [0.032, 0.020, 0.018], r: [0.0087, 0.0081, 0.0074] },
-];
+// 每根手指張開的角度；拇指方向和各節長度由模型算
+export const FINGERS = [{ n: 'th', d: [0.62, -0.16, 0.77] }, { n: 'ix', a: 8 }, { n: 'md', a: 1.5 }, { n: 'rg', a: -4 }, { n: 'pk', a: -11 }];
+FINGERS.forEach((f) => { f.len = [0, 1, 2].map((i) => J[f.n + i + 'L'].distanceTo(J[f.n + (i + 1) + 'L'])); });
 export const fingerDir = (f, k) => {
   if (f.d) return V(f.d[0] * k, f.d[1], f.d[2]).normalize();
   const a = (f.a * Math.PI) / 180;
   return V(Math.cos(a) * k, 0, Math.sin(a));
 };
 
-export const REST = { hips: V(0, 0.92, 0), spine: V(0, 1.0, 0), chest: V(0, 1.14, 0), neck: V(0, 1.4, -0.005), head: V(0, 1.485, 0.008) };
-export const PARENT = { spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck' };
+export const REST = {}, PARENT = { spine: 'hips', chest: 'spine', neck: 'chest', head: 'neck' };
+export const MAIN = ['hips', 'spine', 'chest', 'neck', 'head'];
 for (const s of SIDES) {
-  const k = sgn(s);
-  const add = (n, p, v) => { REST[n + s] = v; PARENT[n + s] = p; };
-  add('clav', 'chest', V(0.025 * k, 1.355, 0));
-  add('arm', 'clav' + s, V(0.165 * k, 1.36, 0));
-  add('fore', 'arm' + s, V(0.43 * k, 1.36, 0));
-  add('hand', 'fore' + s, V(0.67 * k, 1.36, 0));
-  for (const f of FINGERS) {
-    let p = V(0.67 * k + f.o[0] * k, 1.36 + f.o[1], f.o[2]);
-    const d = fingerDir(f, k);
-    let par = 'hand' + s;
-    for (let i = 0; i < 3; i++) {
-      add(f.n + i, par, p.clone());
-      par = f.n + i + s;
-      p = p.clone().addScaledVector(d, f.len[i]);
-    }
-  }
-  add('thigh', 'hips', V(0.088 * k, 0.875, 0));
-  add('shin', 'thigh' + s, V(0.088 * k, 0.478, 0));
-  add('foot', 'shin' + s, V(0.088 * k, 0.082, 0));
-  add('toe', 'foot' + s, V(0.088 * k, 0.022, 0.125));
+  const add = (n, p) => { MAIN.push(n + s); PARENT[n + s] = p; };
+  add('clav', 'chest'); add('arm', 'clav' + s); add('fore', 'arm' + s); add('hand', 'fore' + s);
+  for (const f of FINGERS) for (let i = 0; i < 3; i++) add(f.n + i, i ? f.n + (i - 1) + s : 'hand' + s);
+  add('thigh', 'hips'); add('shin', 'thigh' + s); add('foot', 'shin' + s); add('toe', 'foot' + s);
 }
-// 半角輔助骨，減少手肘、肩膀、膝蓋彎曲時的塌陷
-export const HALF = {};
+// 輔助骨：關節取一半角度，手臂和大腿的扭轉分段，彎曲和轉動時才不會塌
+export const HALF = {}, TWIST = {};
 for (const s of SIDES) {
   HALF['hSho' + s] = ['clav' + s, 'arm' + s];
   HALF['hElb' + s] = ['arm' + s, 'fore' + s];
-  HALF['hWri' + s] = ['fore' + s, 'hand' + s];
+  HALF['hWri' + s] = ['twF' + s, 'hand' + s];
   HALF['hHip' + s] = ['hips', 'thigh' + s];
   HALF['hKne' + s] = ['thigh' + s, 'shin' + s];
   HALF['hAnk' + s] = ['shin' + s, 'foot' + s];
+  TWIST['twA' + s] = ['clav' + s, 'arm' + s, 'x']; TWIST['twF' + s] = null; TWIST['twT' + s] = ['hips', 'thigh' + s, 'y'];
 }
-export const MAIN = Object.keys(REST);
-export const BONES = [...MAIN, ...Object.keys(HALF)];
-export const restOf = (n) => (HALF[n] ? REST[HALF[n][1]] : REST[n]);
-const OFF = {};
-for (const n of MAIN) if (PARENT[n]) OFF[n] = REST[n].clone().sub(REST[PARENT[n]]);
+export const BONES = [...MAIN]; for (const s of SIDES) BONES.push(...[...Object.keys(HALF), ...Object.keys(TWIST)].filter((n) => n.endsWith(s)));
+const OFF = {}; for (const n of MAIN) OFF[n] = V();
 
 const m0 = new Matrix4(), m1 = new Matrix4(), ta = V(), tb = V(), tc = V();
 export function align(a0, b0, a1, b1, out) {
@@ -85,12 +64,13 @@ export function ik2(S, T, l1, l2, pole, E) {
 }
 const AX = { L: V(1, 0, 0), R: V(-1, 0, 0) }, FZ = V(0, 0, 1), BZ = V(0, 0, -1), DN = V(0, -1, 0), XX = V(1, 0, 0), YY = V(0, 1, 0);
 const rad = Math.PI / 180;
-export const LEN = { arm: 0.265, fore: 0.24, thigh: 0.397, shin: 0.396 };
+export const LEN = { arm: J.armL.distanceTo(J.foreL), fore: J.foreL.distanceTo(J.handL), thigh: J.thighL.distanceTo(J.shinL), shin: J.shinL.distanceTo(J.footL) };
+export const ANKLE = J.footL.y;
 
 export class Rig {
   constructor() {
     this.p = {}; this.q = {};
-    for (const n of BONES) { this.p[n] = restOf(n).clone(); this.q[n] = new Quaternion(); }
+    for (const n of BONES) { this.p[n] = (REST[n] || V()).clone(); this.q[n] = new Quaternion(); }
   }
   place(n) { this.p[n].copy(OFF[n]).applyQuaternion(this.q[PARENT[n]]).add(this.p[PARENT[n]]); return this.p[n]; }
   body(root, hipQ, chestQ, headQ) {
@@ -126,7 +106,9 @@ export class Rig {
     const rel = q['fore' + s].clone().invert().multiply(h);
     let tw = 2 * Math.atan2(rel.x, rel.w);
     if (tw > Math.PI) tw -= 2 * Math.PI; if (tw < -Math.PI) tw += 2 * Math.PI;
-    q['fore' + s].multiply(new Quaternion().setFromAxisAngle(XX, tw * 0.55));
+    tw = Math.max(-1.9, Math.min(1.9, tw));
+    q['twF' + s].copy(q['fore' + s]).multiply(new Quaternion().setFromAxisAngle(XX, tw * 0.62));
+    q['fore' + s].multiply(new Quaternion().setFromAxisAngle(XX, tw * 0.18));
     this.place('hand' + s);
   }
   // c：[拇指, 食指, 中指, 無名指, 小指, 張開]，0 伸直、1 握緊
@@ -163,9 +145,51 @@ export class Rig {
     q['foot' + s].copy(footQ); this.place('toe' + s); q['toe' + s].copy(toeQ);
   }
   finish() {
-    for (const n in HALF) {
-      const [a, b] = HALF[n];
-      this.p[n].copy(this.p[b]); this.q[n].slerpQuaternions(this.q[a], this.q[b], 0.5);
+    const { p, q } = this;
+    for (const s of SIDES) p['twF' + s].copy(p['fore' + s]);
+    for (const n in TWIST) if (TWIST[n]) {
+      const [a, b, x] = TWIST[n], r = t0.copy(q[a]).invert().multiply(q[b]);
+      let w = 2 * Math.atan2(r[x], r.w); if (w > Math.PI) w -= 2 * Math.PI; if (w < -Math.PI) w += 2 * Math.PI;
+      p[n].copy(p[b]); q[n].copy(q[b]).multiply(t0.setFromAxisAngle(x === 'x' ? XX : YY, -w * 0.55));
     }
+    for (const n in HALF) { const [a, b] = HALF[n]; p[n].copy(p[b]); q[n].slerpQuaternions(q[a], q[b], 0.5); }
   }
+}
+const t0 = new Quaternion();
+// 手臂垂下來時肩膀跟著放鬆，y 是上臂方向的高低
+export const drop = (y) => { const w = Math.min(1, Math.max(0, (-0.55 - y) / 0.45)); return -0.24 * w * w * (3 - 2 * w); };
+export function stand(rig) {
+  const I = new Quaternion(); rig.body(REST.hips.clone(), I, I, I);
+  for (const s of SIDES) {
+    const k = sgn(s); rig.clav(s, drop(-0.985));
+    rig.arm(s, V(0.17 * k, -1, 0).normalize(), V(0.08 * k, -1, 0.2).normalize(), V(-0.1 * k, 0, 1).normalize(), V(0.02 * k, -1, 0.2).normalize(), V(-k, 0, -0.15).normalize()); rig.fingers(s, [0.2, 0.16, 0.2, 0.26, 0.3, 0.15]);
+    const y = new Quaternion().setFromAxisAngle(YY, 0.16 * k); rig.leg(s, V(0.04 * k, -1, 0.02).normalize(), V(0.04 * k, -1, -0.03).normalize(), BZ, y, y);
+  }
+  const d = ANKLE - rig.p.footL.y; for (const n in rig.p) rig.p[n].y += d; rig.finish();
+}
+
+// 從模型原始姿勢的關節位置，反推每根骨頭的綁定旋轉和 T 字姿勢的位置
+export const BIND = new Rig();
+{
+  const { p, q } = BIND, d = (a, b) => J[b].clone().sub(J[a]).normalize();
+  for (const s of SIDES) {
+    const k = sgn(s), up = d('arm' + s, 'fore' + s), fo = d('fore' + s, 'hand' + s), bend = fo.clone().addScaledVector(up, -fo.dot(up)).normalize();
+    const fd = d('hand' + s, 'md0' + s), ac = d('pk0' + s, 'ix0' + s), pn = (k > 0 ? fd.clone().cross(ac) : ac.clone().cross(fd)).normalize();
+    BIND.arm(s, up, fo, bend, fd, pn);
+    const hi = q['hand' + s].clone().invert();
+    for (const f of FINGERS) for (let i = 0; i < 3; i++) {
+      const dir = d(f.n + i + s, f.n + (i + 1) + s).applyQuaternion(hi);
+      if (f.d && !i && s === 'L') f.d = dir.toArray();
+      q[f.n + i + s].copy(q['hand' + s]).multiply(t0.setFromUnitVectors(fingerDir(f, k), dir));
+    }
+    const ft = J['toe' + s].clone().sub(J['foot' + s]).setY(0).normalize(), fq = align(FZ, YY, ft, YY, new Quaternion());
+    BIND.leg(s, d('thigh' + s, 'shin' + s), d('shin' + s, 'foot' + s), BZ, fq, fq);
+  }
+  REST.hips = J.hips.clone(); p.hips.copy(J.hips);
+  for (const n of MAIN) if (PARENT[n]) {
+    const a = PARENT[n]; OFF[n].copy(J[n]).sub(J[a]).applyQuaternion(t0.copy(q[a]).invert());
+    REST[n] = REST[a].clone().add(OFF[n]); p[n].copy(J[n]);
+  }
+  const dy = ANKLE - REST.footL.y; for (const n in REST) REST[n].y += dy;
+  BIND.finish();
 }

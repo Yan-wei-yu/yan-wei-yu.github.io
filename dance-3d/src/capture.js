@@ -1,6 +1,6 @@
 // 影片轉 3D：在使用者自己的瀏覽器裡用 MediaPipe 抓骨架，影片不會上傳到任何地方。
 import { Vector3, Quaternion } from 'three';
-import { align, SIDES, sgn } from './rig.js';
+import { align, ik2, Rig, ANKLE, LEN, SIDES, sgn, drop } from './rig.js';
 
 const VER = '1.5.0';
 const LIB = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${VER}`;
@@ -171,20 +171,21 @@ export function clean(F, n) {
 export const pack = (F) => Int16Array.from(F, (v) => Math.max(-32000, Math.min(32000, Math.round(v * 8000))));
 
 const XX = new Vector3(1, 0, 0), YY = new Vector3(0, 1, 0), FZ = new Vector3(0, 0, 1);
-const PITCH = new Quaternion().setFromAxisAngle(XX, -0.28);
+const PITCH = new Quaternion().setFromAxisAngle(XX, -0.1);
 const ang = (a, b) => (a.angleTo(b) * 180) / Math.PI;
-// 把一格骨架點套到人物上
-export function solve(rig, g) {
+const SOLE = [[-ANKLE, -0.05], [-ANKLE, 0.17]];
+// 把一格骨架點套到人物上；fix：整支舞算好的身體位置和腳掌落點，讓腳踩穩不滑
+export function solve(rig, g, fix) {
   const P = (i) => new Vector3(g[i * 3], g[i * 3 + 1], g[i * 3 + 2]), mid = (a, b) => P(a).add(P(b)).multiplyScalar(0.5);
   const up = mid(11, 12).sub(mid(23, 24)), q = () => new Quaternion();
   const hipQ = align(YY, XX, up, P(23).sub(P(24)), q()), chQ = align(YY, XX, up, P(11).sub(P(12)), q());
   const face = P(0).sub(mid(7, 8)), hdQ = align(XX, FZ, P(7).sub(P(8)), face, q()).multiply(PITCH);
-  rig.body(new Vector3(g[RX], 0.92, 0), hipQ, chQ, hdQ);
+  rig.body(fix ? fix.root : new Vector3(g[RX], 0.92, 0), hipQ, chQ, hdQ);
   const fwd = FZ.clone().applyQuaternion(chQ), hf = FZ.clone().applyQuaternion(hipQ);
   for (const s of SIDES) {
     const a = s === 'L' ? 0 : 1, k = sgn(s);
     const u = P(13 + a).sub(P(11 + a)).normalize(), f = P(15 + a).sub(P(13 + a)).normalize();
-    rig.clav(s, Math.max(-0.05, u.clone().applyQuaternion(chQ.clone().invert()).y) * 0.4, 0.05);
+    const uy = u.clone().applyQuaternion(chQ.clone().invert()).y; rig.clav(s, Math.max(-0.05, uy) * 0.4 + drop(uy), 0.05);
     const bend = f.clone().addScaledVector(u, -f.dot(u)).addScaledVector(fwd, 0.12).add(new Vector3(0, 0.05, 0));
     const have = g[HL + a]; let fd, pn, curl = [0.2, 0.16, 0.2, 0.26, 0.3, 0.2];
     const side = (x, y) => (k > 0 ? x.clone().cross(y) : y.clone().cross(x)).normalize();
@@ -205,19 +206,59 @@ export function solve(rig, g) {
     const tu = P(25 + a).sub(P(23 + a)).normalize(), tl = P(27 + a).sub(P(25 + a)).normalize();
     const kb = tl.clone().addScaledVector(tu, -tl.dot(tu)).addScaledVector(hf, -0.15).normalize();
     const ft = align(FZ, YY, P(31 + a).sub(P(29 + a)), tl.clone().negate().addScaledVector(YY, 0.6), q());
-    rig.leg(s, tu, tl, kb, ft, ft);
+    if (fix) { // 腳踩在算好的位置上，膝蓋方向照原本的
+      const c = fix.c[a], y = align(YY, FZ, YY, new Vector3(0, 0, 1).applyQuaternion(ft).setY(0), q()); ft.slerp(y, c * Math.max(0, 1 - ft.angleTo(y) / 0.6));
+      const S = rig.p['thigh' + s], T = fix.foot[a].clone(), E = new Vector3(), pl = ik2(S, T, LEN.thigh, LEN.shin, kb.clone().negate(), E);
+      rig.leg(s, E.clone().sub(S).normalize(), T.sub(E).normalize(), pl.negate(), ft, ft);
+    } else rig.leg(s, tu, tl, kb, ft, ft);
   }
-  let lo = 9; const v = new Vector3();
-  for (const s of SIDES) for (const [y, z] of [[-0.082, -0.06], [-0.08, 0.17]]) lo = Math.min(lo, v.set(0, y, z).applyQuaternion(rig.q['foot' + s]).y + rig.p['foot' + s].y);
-  for (const n in rig.p) rig.p[n].y -= lo;
+  if (!fix) { const lo = Math.min(sole(rig, 'L'), sole(rig, 'R')); for (const n in rig.p) rig.p[n].y -= lo; }
   rig.finish();
 }
+const tv = new Vector3();
+const sole = (rig, s) => Math.min(...SOLE.map(([y, z]) => tv.set(0, y, z).applyQuaternion(rig.q['foot' + s]).y + rig.p['foot' + s].y));
+const gauss = (a, r) => { const n = a.length, o = new Float64Array(n), k = Math.ceil(r * 2.5); for (let i = 0; i < n; i++) { let s = 0, t = 0; for (let d = -k; d <= k; d++) { const w = Math.exp(-0.5 * (d / r) ** 2); s += a[Math.min(n - 1, Math.max(0, i + d))] * w; t += w; } o[i] = s / t; } return o; };
 export class Captured {
-  constructor(o) { this.o = o; this.dur = (o.n - 1) / o.fps; this.g = new Float32Array(K); }
+  constructor(o) { this.o = o; this.dur = (o.n - 1) / o.fps; this.g = new Float32Array(K); this.fix = { root: new Vector3(), foot: [new Vector3(), new Vector3()], c: [0, 0] }; this.plan(); }
+  // 先把整支看過一遍：哪隻腳踩著地，身體就相對那隻腳移動；踩著的時候腳掌釘住
+  plan() {
+    const { n, fps, data } = this.o, r = new Rig(), g = this.g, A = () => new Float64Array(n), rel = [[A(), A(), A()], [A(), A(), A()]], h = [A(), A()], rx = A();
+    for (let i = 0; i < n; i++) {
+      for (let c = 0; c < K; c++) g[c] = data[i * K + c] / 8000; rx[i] = g[RX]; g[RX] = 0; solve(r, g);
+      SIDES.forEach((s, a) => { const f = r.p['foot' + s]; rel[a][0][i] = f.x; rel[a][1][i] = f.y - r.p.hips.y; rel[a][2][i] = f.z; h[a][i] = sole(r, s) - r.p.hips.y; });
+    }
+    const low = Float64Array.from(h[0], (v, i) => Math.min(v, h[1][i])), hy = gauss(low, fps * 0.05);
+    const wt = (a, i) => Math.exp(-Math.max(0, h[a][i] - low[i]) / 0.018) + 1e-3, go = (ax, tgt, dir) => { // 正著、倒著各算一次再平均，不會慢半拍
+      const p = A(); let q = dir > 0 ? 0 : n - 1; p[q] = tgt[q];
+      for (let m = 1; m < n; m++) { const i = q + dir, w0 = Math.min(wt(0, i), wt(0, q)), w1 = Math.min(wt(1, i), wt(1, q)), v = -(w0 * (rel[0][ax][i] - rel[0][ax][q]) + w1 * (rel[1][ax][i] - rel[1][ax][q])) / (w0 + w1); p[i] = p[q] + v; p[i] += (tgt[i] - p[i]) / (fps * 1.6); q = i; } return p; };
+    const zero = A(), bx = go(0, rx, 1), fx = go(0, rx, -1), bz = go(2, zero, 1), fz = go(2, zero, -1);
+    const R = this.R = [gauss(bx.map((v, i) => (v + fx[i]) / 2), fps * 0.04), Float64Array.from(hy, (v) => -v), gauss(bz.map((v, i) => (v + fz[i]) / 2), fps * 0.04)];
+    this.F = [0, 1].map((a) => {
+      const w = [0, 1, 2].map((x) => Float64Array.from(rel[a][x], (v, i) => v + R[x][i])), up = Float64Array.from(h[a], (v, i) => v + R[1][i]), on = new Uint8Array(n);
+      for (let i = 0; i < n; i++) { const p = Math.max(0, i - 1), q = Math.min(n - 1, i + 1), v = (Math.hypot(w[0][q] - w[0][p], w[2][q] - w[2][p]) * fps) / Math.max(1, q - p); on[i] = up[i] < 0.03 && v < 0.42 ? 1 : 0; }
+      const minOn = Math.round(fps * 0.12); let spans = [];
+      for (let i = 0; i < n; i++) if (on[i]) { let j = i; while (j + 1 < n && on[j + 1]) j++; if (j - i + 1 >= minOn) spans.push([i, j]); i = j; }
+      const off = [A(), A()], c = A(); let last = null;
+      const mid = (x, i, j) => { const s = Array.from(w[x].subarray(i, j + 1)).sort((p, q) => p - q); return s[s.length >> 1]; };
+      for (const [i, j] of spans) { // 一段踩地太久、位置慢慢漂，就分成幾段落點
+        const ax = mid(0, i, j), az = mid(2, i, j);
+        for (let k = i; k <= j; k++) { let dx = ax - w[0][k], dz = az - w[2][k]; const m = Math.hypot(dx, dz), s = m > 0.07 ? 0.07 / m : 1; off[0][k] = dx * s; off[1][k] = dz * s; c[k] = 1; }
+        const s0 = last === null ? 0 : last; for (let k = s0 + (last === null ? 0 : 1); k < i; k++) { const u = last === null ? 1 : (k - last) / (i - last), e = u * u * (3 - 2 * u); for (const x of [0, 1]) off[x][k] = (last === null ? 0 : off[x][last]) * (1 - e) + off[x][i] * e; }
+        last = j;
+      }
+      if (last !== null) for (let k = last + 1; k < n; k++) for (const x of [0, 1]) off[x][k] = off[x][last];
+      const sm = off.map((v) => gauss(v, fps * 0.03)), cs = gauss(c, fps * 0.05), y = A();
+      for (let i = 0; i < n; i++) y[i] = w[1][i] + Math.max(0, -up[i]) * 1 - cs[i] * Math.max(0, up[i]) * 0.9;
+      return { x: w[0].map((v, i) => v + sm[0][i]), y: gauss(y, fps * 0.03), z: w[2].map((v, i) => v + sm[1][i]), c: cs };
+    });
+  }
   pose(t, rig) {
-    const { n, fps, data } = this.o, x = Math.max(0, Math.min(n - 1.001, t * fps)), i = Math.floor(x), u = x - i;
-    for (let c = 0; c < K; c++) this.g[c] = (data[i * K + c] * (1 - u) + data[(i + 1) * K + c] * u) / 8000;
-    solve(rig, this.g);
+    const { n, fps, data } = this.o, x = Math.max(0, Math.min(n - 1.001, t * fps)), i = Math.floor(x), u = x - i, i0 = Math.max(0, i - 1), i2 = i + 1, i3 = Math.min(n - 1, i + 2);
+    // 四點 B 樣條：速度也連續，慢速播放不會一格一格
+    const a = (1 - u) ** 3 / 6, b = (3 * u ** 3 - 6 * u * u + 4) / 6, d = (-3 * u ** 3 + 3 * u * u + 3 * u + 1) / 6, e = u ** 3 / 6, at = (v) => v[i0] * a + v[i] * b + v[i2] * d + v[i3] * e;
+    for (let c = 0; c < K; c++) this.g[c] = (data[i0 * K + c] * a + data[i * K + c] * b + data[i2 * K + c] * d + data[i3 * K + c] * e) / 8000;
+    const f = this.fix; f.root.set(at(this.R[0]), at(this.R[1]), at(this.R[2])); this.F.forEach((v, k) => { f.foot[k].set(at(v.x), at(v.y), at(v.z)); f.c[k] = at(v.c); });
+    solve(rig, this.g, f);
   }
 }
 
